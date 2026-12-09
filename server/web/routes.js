@@ -456,7 +456,9 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
             send(res, 200, {
                 title: `${name} memberships`, active: 'creator', canonicalPath: `/@${c.username}`, viewer: req.viewer,
                 description: c.bio || `Membership plans from ${name} on OpenVibe.`,
-                robots: list.length ? 'index,follow' : 'noindex,follow',
+                // Every creator page the sitemap names is indexable, plans or not (Search Console: 34 listed pages were
+                // noindex; the owner's rule, 11-21: a page in a sitemap is made indexable, never hidden).
+                robots: 'index,follow',
                 body: pages.creatorPage({ creator: creators.present(c), plans: list, viewer: req.viewer, member, rates: list.some((p) => p.purchasable) ? await rates() : null, providers: config.billing.providers, token: req.viewer ? forms.token(req.viewer.subject) : '', query: req.query, isOwner, posts }),
             });
         } catch (e) { next(e); }
