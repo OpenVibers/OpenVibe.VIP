@@ -300,7 +300,8 @@ ${v ? `<p>Joined under <b>${esc(v.name)}</b> v${esc(v.version)}${v.terms && v.te
 <label class="check"><input type="checkbox" name="show_badge" value="1"${pref.show_badge ? ' checked' : ''}> Show my member badge</label>
 <button type="submit" class="button-quiet">Save</button></form>
 ${cancel}</article>`;
-    }).join('') : '<p class="muted">You have no memberships yet.</p>';
+    // UI note #161 (12-08): the empty state was a dead end; it offers the way to the creators.
+    }).join('') : '<p class="muted">You have no memberships yet.</p><p><a class="button" href="/#creators">Find a creator</a></p>';
     return `<section><h1>Your memberships</h1>${notice(query)}${body}
 <p class="muted small">Charges, renewals and refunds are OpenVibe.Billing's; the status shown here is confirmed with Billing when it is not recent.</p></section>`;
 }
