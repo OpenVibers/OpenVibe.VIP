@@ -282,6 +282,9 @@ const { test, run } = harness('api');
         const me = await t.page('/me', { user: x });
         assert.match(me.text, /Front row<\/b> v2/);
         assert.match(me.text, /Cancel at period end/);
+        // UI note #161 (12-08): no memberships yet is not a dead end: Find a creator.
+        const none = await t.page('/me', { user: t.network.newUser('nomember') });
+        assert.match(none.text, /You have no memberships yet\.<\/p><p><a class="button" href="\/#creators">Find a creator<\/a>/);
         const handoff = await t.page('/@lena/join', { user: t.network.newUser('sam'), method: 'POST', form: { _csrf: 'x'.repeat(32), plan_id: plan.id, provider: 'stripe' } });
         assert.match(handoff.location, /error=/);
     });
