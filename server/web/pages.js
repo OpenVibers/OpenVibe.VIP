@@ -241,7 +241,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
         const v = p.current_version;
         const join = !p.purchasable
             ? `<p class="muted">${p.billing_kind && p.status === 'published' ? 'This plan has no price yet, so it cannot be joined.' : 'This plan is not sold through Billing yet.'}</p>`
-            : isOwner ? '<p class="muted">This is your plan.</p>'
+            : isOwner ? '<p class="muted">The plan you offer your members (you are not subscribed to it).</p>'
                 : member && member.status === 'active' ? ''
                     : !providers.length ? '<p class="muted">Joining through OpenVibe.Billing is not open yet.</p>'
                     : viewer
