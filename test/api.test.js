@@ -183,6 +183,7 @@ const { test, run } = harness('api');
         assert.strictEqual((await t.page('/nobody-here')).status, 404);
         const sm = await t.page('/sitemap.xml');
         assert.match(sm.text, /http:\/\/vip\.test\/@lena/);
+        assert.match(sm.text, /<loc>http:\/\/vip\.test\/updates<\/loc>/, 'the update log (12-15)');
     });
 
     test('the head comes from openvibe-shared/shell and keeps every tag and script of the site', async () => {
