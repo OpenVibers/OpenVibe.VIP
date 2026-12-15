@@ -126,7 +126,8 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
         disallow: ['/me', '/dashboard', '/auth/', '/api/', '/embed/'],
     })));
     router.get('/sitemap.xml', async (req, res) => {
-        const urls = [{ loc: `${config.baseUrl}/`, lastmod: BOOT_AT }, ...(await creators.listPublic({ limit: 5000 })).map((c) => ({ loc: `${config.baseUrl}/@${encodeURIComponent(c.username)}`, lastmod: BOOT_AT }))];
+        // 12-15 (the owner: "anything not offered to search engines is offered"): the update log is indexed and was in no sitemap.
+        const urls = [{ loc: `${config.baseUrl}/`, lastmod: BOOT_AT }, { loc: `${config.baseUrl}/updates`, lastmod: BOOT_AT }, ...(await creators.listPublic({ limit: 5000 })).map((c) => ({ loc: `${config.baseUrl}/@${encodeURIComponent(c.username)}`, lastmod: BOOT_AT }))];
         res.type('application/xml').send(seo.sitemapXml(urls));
     });
     // /llms.txt (llmstxt.org): a plain-markdown map of the site for language-model crawlers.
