@@ -38,7 +38,7 @@ let RELEASE = 'dev';
 function setRelease(id) { if (id) RELEASE = String(id); }
 
 const NAV_LINKS = [
-    { label: 'Memberships', href: '/me' },
+    { label: 'Your memberships', href: '/me' },
     { label: 'Dashboard', href: '/dashboard' },
 ];
 
