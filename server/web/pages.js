@@ -36,7 +36,24 @@ function priceLine(rates, cents) {
 
 function perkList(perks) {
     if (!perks || !perks.length) return '';
-    return `<ul class="perks">${perks.map((p) => `<li><span class="perk-name">${esc(p.name)}</span></li>`).join('')}</ul>`;
+    return `<ul class="perks">${perks.map((p) => `<li><span class="perk-name">${esc(p.name)}</span>${p.where ? `: ${esc(p.where)}` : ''}</li>`).join('')}</ul>`;
+}
+/**
+ * A plan's benefits and perks, each said once (12-16, UI note #1282: "A subscriber badge next to your name in X's chat"
+ * as a bullet and "Subscriber badge" again as the only perk). A benefit that names a perk becomes that perk's where.
+ */
+function benefitsAndPerks(v) {
+    const rest = (v.benefits || []).slice();
+    const perks = (v.perks || []).map((p) => {
+        const name = String(p.name || '');
+        const k = name.toLowerCase();
+        const i = k ? rest.findIndex((b) => String(b).toLowerCase().includes(k)) : -1;
+        if (i < 0) return p;
+        const b = String(rest.splice(i, 1)[0]);
+        const where = b.slice(b.toLowerCase().indexOf(k) + k.length).replace(/^[\s,:;—–-]+/, '').trim();
+        return { ...p, where };
+    });
+    return `${benefitList(rest)}${perks.length ? `<h3>Perks</h3>${perkList(perks)}` : ''}`;
 }
 function benefitList(benefits) {
     if (!benefits || !benefits.length) return '';
@@ -253,8 +270,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
         return `<article class="card plan" id="plan-${esc(p.slug)}">
 <h2>${esc(v.name)}${plans.filter((x) => x.billing_kind).length > 1 && p.tier ? ` <span class="pill">Tier ${esc(p.tier)}</span>` : ''}</h2>
 ${v.description ? `<p>${esc(v.description)}</p>` : ''}
-${benefitList(v.benefits)}
-${v.perks.length ? `<h3>Perks</h3>${perkList(v.perks)}` : ''}
+${benefitsAndPerks(v)}
 ${p.purchasable ? priceLine(rates, p.price_cents) : ''}
 ${join}
 <p class="muted small">Version ${esc(v.version)} · published ${fmtDate(v.published_at)} · <a href="/@${encodeURIComponent(creator.username)}/plans/${encodeURIComponent(p.slug)}">terms history</a></p>
@@ -275,7 +291,7 @@ function planHistory({ creator, plan, versions }) {
 <p class="muted">Each edit of a plan is a new version. Members keep the version they joined under; earlier versions are never rewritten.</p>
 ${versions.map((v) => `<article class="card version"><h2>${esc(v.name)} <span class="muted">v${esc(v.version)}</span></h2>
 <p class="muted small">Published ${fmtDate(v.published_at)}${v.change_note ? ` · ${esc(v.change_note)}` : ''}</p>
-${v.description ? `<p>${esc(v.description)}</p>` : ''}${benefitList(v.benefits)}${v.perks.length ? `<h3>Perks</h3>${perkList(v.perks)}` : ''}</article>`).join('')}
+${v.description ? `<p>${esc(v.description)}</p>` : ''}${benefitsAndPerks(v)}</article>`).join('')}
 <p><a href="/@${encodeURIComponent(creator.username)}#plan-${esc(plan.slug)}">Back to the plan</a></p></section>`;
 }
 
@@ -422,5 +438,5 @@ ${rules.length ? `<ul class="rules">${rules.map((r) => `<li><code>${esc(r.resour
 
 module.exports = {
     HOME_TITLE, HOME_DESCRIPTION, HOME_FAQ, homeFaqJsonLd,
-    errorPage, home, creatorPage, planHistory, memberPage, checkoutPage, dashboard, postsSection, fmtDate,
+    errorPage, home, creatorPage, planHistory, memberPage, checkoutPage, dashboard, postsSection, fmtDate, benefitsAndPerks,
 };
