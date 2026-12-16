@@ -66,15 +66,15 @@ function errorPage({ status, title, message }) {
 
 /** The home's title and description (layout adds " · OpenVibe.VIP"). */
 const HOME_TITLE = 'Creator memberships across OpenVibe';
-const HOME_DESCRIPTION = "Back the creators you watch with a monthly membership, recognised on every OpenVibe site. Or sell one for your channel or your software.";
+const HOME_DESCRIPTION = "Back creators with a membership on every OpenVibe site. Creators can offer one for their channel; developers can check one from their app.";
 
 /** The questions the home answers, shown on the page and given to search engines as FAQPage data (the same text). */
 const HOME_FAQ = [
-    { q: 'What is a membership?', a: "A monthly plan from one creator. The plan lists what it includes, such as a members badge by your name in chat, members-only posts and a members' room, and each OpenVibe site that honours a perk recognises it." },
+    { q: 'What is a membership?', a: "A plan from one creator. The plan lists what it includes, such as a members badge by your name in chat, members-only posts and a members' room, and each OpenVibe site that honours a perk recognises it." },
     { q: 'How do I pay, and can I stop?', a: 'OpenVibe.Billing charges and renews every membership. Pay from your Vibes credit or another way Billing offers, and turn renewal off whenever you like: you keep the membership until the end of the period you paid for.' },
     { q: 'What if the creator changes the plan?', a: 'Plans are versioned. The version you joined stays yours while your membership lasts, and every version stays public in the plan\'s terms history.' },
     { q: 'Is a channel subscription on OpenVibe.Live the same thing?', a: "Yes. A creator's channel subscription on OpenVibe.Live is their plan here: the same Billing subscription, with its terms and perks written down." },
-    { q: 'How do I offer a plan?', a: 'Sign in and open your dashboard. Choose a tier from 1 to 10 and its monthly price, pick the perks, and publish. Billing takes the payments and your earnings follow Billing\'s payouts.' },
+    { q: 'How do I offer a plan?', a: 'Sign in and open your dashboard. Choose a tier from 1 to 10 and its price, pick the perks, and publish. Billing takes the payments and your earnings follow Billing\'s payouts.' },
     { q: 'Can I sell a subscription to my own app?', a: 'Yes. Publish a plan, then have your app ask VIP whether the person signed in with OpenVibe is a member, with the SDK or one HTTPS call. The answer is no as soon as a membership ends.' },
 ];
 
@@ -117,12 +117,12 @@ function home({ creators, live = [], networkUrl = 'https://openvibe.network' }) 
 
     const list = ordered.length
         ? `<ul class="creator-list">${ordered.map((c) => `<li><a href="/@${encodeURIComponent(c.username)}">${avatar(networkUrl, c.username, 40)}<span class="vip-creator-text"><b>${esc(c.display_name || c.username)}</b><span class="muted">@${esc(c.username)}</span></span>${onAir.has(c.username.toLowerCase()) ? '<span class="vip-live-pill">Live</span>' : ''}</a></li>`).join('')}</ul>`
-        : kit.empty({ icon: 'members', title: 'No creator has published a plan here yet', text: 'A membership is a creator\'s monthly plan: a badge in chat, members-only posts and a members\' room. Be the first to offer one.', action: { href: '#for-creators', label: 'Offer a plan', icon: 'plus' } });
+        : kit.empty({ icon: 'members', title: 'No creator has published a plan here yet', text: 'A membership is a creator\'s plan: a badge in chat, members-only posts and a members\' room. Be the first to offer one.', action: { href: '#for-creators', label: 'Offer a plan', icon: 'plus' } });
 
     const body = showcase.hero({
         eyebrow: 'OpenVibe.VIP',
         title: 'Memberships across', accent: 'OpenVibe',
-        lede: "Back the creators you watch with a monthly membership, recognised across OpenVibe: a badge in chat, members-only posts and a members' room.",
+        lede: "Back the creators you watch with a membership, recognised across OpenVibe: a badge in chat, members-only posts and a members' room.",
         actions: creators.length
             // Two, so they sit side by side on a phone; your memberships are in the app bar.
             ? [{ label: 'Find a creator', href: '#creators', primary: true }, { label: 'Offer a plan', href: '#for-creators' }]
