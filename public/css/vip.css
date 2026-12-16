@@ -188,3 +188,10 @@ code { background: color-mix(in srgb, var(--text-primary, #fff) 6%, transparent)
   .creator-list::-webkit-scrollbar { display: none; }
   .creator-list > li { flex: 0 0 45%; min-width: 0; scroll-snap-align: start; }
 }
+
+
+@media (pointer: coarse) {
+  details.card > summary { position: relative; }
+  details.card > summary::after { content: ''; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px; }
+  form label.check { min-height: 44px; }
+}

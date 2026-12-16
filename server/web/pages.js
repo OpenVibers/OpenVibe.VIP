@@ -299,7 +299,7 @@ ${v.description ? `<p>${esc(v.description)}</p>` : ''}${benefitsAndPerks(v)}</ar
 function memberPage({ viewer, rows, token, query }) {
     if (!viewer) {
         return `<section class="card narrow"><h1>Your memberships</h1><p>Sign in with your OpenVibe account to see the plans you belong to and the terms you joined under.</p>
-<p><a class="button" href="/auth/login?next=%2Fme">Sign in</a></p></section>`;
+<p><a class="button" href="/auth/login?next=%2Fme">Sign in</a> <a class="button button-quiet" href="/#creators">Browse creators</a></p></section>`;
     }
     const body = rows.length ? rows.map(({ membership: m, creator: c, entitlement: e, preferences: pref }) => {
         const who = c ? (c.username ? `<a href="/@${encodeURIComponent(c.username)}">${esc(c.display_name || c.username)}</a>` : esc(c.display_name || 'a creator')) : 'a creator';
