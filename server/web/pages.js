@@ -66,7 +66,7 @@ function errorPage({ status, title, message }) {
 
 /** The home's title and description (layout adds " · OpenVibe.VIP"). */
 const HOME_TITLE = 'Creator memberships across OpenVibe';
-const HOME_DESCRIPTION = "Back the creators you watch with a membership, recognised on every OpenVibe site. Creators can offer one for their channel; developers can check a membership from their own app.";
+const HOME_DESCRIPTION = "Back creators with a membership on every OpenVibe site. Creators can offer one for their channel; developers can check one from their app.";
 
 /** The questions the home answers, shown on the page and given to search engines as FAQPage data (the same text). */
 const HOME_FAQ = [
