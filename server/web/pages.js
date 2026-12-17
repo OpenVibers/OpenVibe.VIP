@@ -28,11 +28,22 @@ function notice(q) {
     return '';
 }
 
+/** The plan summary is shown beside a fixed-day Billing interval: say the real interval instead of "monthly"
+ * (VIP @Nivelachs, UI notes #1546/#1753/#2318). */
+function planSummary(description, periodDays) {
+    const days = Number(periodDays);
+    const period = Number.isFinite(days) && days > 0 ? ` renewed every ${days} days` : '';
+    return String(description || '')
+        .replace(/\bA monthly subscription\b/gi, `A subscription${period}`)
+        .replace(/\bmonthly subscription\b/gi, `subscription${period}`);
+}
+
 function priceLine(rates, cents) {
     const sub = rates && rates.subscription;
     const price = cents != null ? cents : sub && sub.price_cents;
     if (!price) return '<p class="price muted">OpenVibe.Billing charges the price; it is shown at checkout.</p>';
-    return `<p class="price"><b>${money(price)}</b> every ${esc((sub && sub.period_days) || 31)} days, charged and renewed by OpenVibe.Billing.</p>`;
+    const days = sub && Number(sub.period_days) > 0 ? Number(sub.period_days) : null;
+    return `<p class="price"><b>${money(price)}</b>${days ? ` every ${esc(days)} days` : ''}, charged and renewed by OpenVibe.Billing.</p>`;
 }
 
 function perkList(perks) {
@@ -257,6 +268,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
         : member && member.status === 'unknown'
             ? '<div class="card member-box"><p class="muted">We could not confirm your membership with OpenVibe.Billing just now. Nothing about it has changed; try again shortly.</p></div>'
             : '';
+    const periodDays = rates && rates.subscription ? Number(rates.subscription.period_days) : null;
     const planCards = plans.length ? plans.map((p) => {
         const v = p.current_version;
         const join = readOnly ? '' : !p.purchasable
@@ -272,7 +284,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
                         : `<p><a class="button" href="/auth/login?next=${encodeURIComponent(creatorPath(creator))}">Sign in to join</a></p>`;
         return `<article class="card plan" id="plan-${esc(p.slug)}">
 <h2>${esc(v.name)}${plans.filter((x) => x.billing_kind).length > 1 && p.tier ? ` <span class="pill">Tier ${esc(p.tier)}</span>` : ''}</h2>
-${v.description ? `<p>${esc(v.description)}</p>` : ''}
+${v.description ? `<p>${esc(planSummary(v.description, p.billing_kind === 'channel_subscription' ? periodDays : null))}</p>` : ''}
 ${benefitsAndPerks(v)}
 ${!readOnly && p.purchasable ? priceLine(rates, p.price_cents) : ''}
 ${join}
