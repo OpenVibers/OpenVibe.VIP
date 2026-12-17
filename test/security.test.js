@@ -37,10 +37,12 @@ const { test, run } = harness('security');
         assert.strictEqual(r.status, 201, r.text);
         const sent = intentBodies().pop();
         assert.strictEqual(sent.success_url, 'http://vip.test/me?joined=1');
-        assert.strictEqual(sent.cancel_url, 'http://vip.test/sec_creator');
+        assert.strictEqual(sent.cancel_url, `http://vip.test/u/${creator.subject}`);
         const d = await t.call('POST', '/api/v1/checkout', { user: buyer, body: { plan_id: plan.id, provider: 'stripe' } });
         assert.strictEqual(d.status, 201, d.text);
-        assert.match(intentBodies().pop().success_url, /^http:\/\/vip\.test\//);
+        const defaults = intentBodies().pop();
+        assert.strictEqual(defaults.success_url, `http://vip.test/me?joined=${creator.subject}`);
+        assert.strictEqual(defaults.cancel_url, `http://vip.test/u/${creator.subject}`);
     });
 
     test('a crafted ?ok= / ?error= link shows nothing', async () => {

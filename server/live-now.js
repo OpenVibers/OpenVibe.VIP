@@ -10,6 +10,7 @@
  * none) is used. Off in tests unless VIP_LIVE_NOW=on (config.liveNow). The same client as OpenVibe.Tips'
  * server/clients/live-now.js, keeping every live channel (the home keeps the ones with a plan).
  */
+const { isUserSubject } = require('./util');
 const TTL_MS = 60_000;
 const TIMEOUT_MS = 2_000;
 const MAX = 100;
@@ -21,13 +22,13 @@ function createLiveNow({ config, fetchImpl = globalThis.fetch, now = () => Date.
     let inflight = null;
 
     function shape(rows) {
-        return (Array.isArray(rows) ? rows : []).filter((s) => s && (s.is_live === 1 || s.is_live === true) && !s.is_nsfw && /^[A-Za-z0-9_-]{1,40}$/.test(String(s.username || '')))
+        return (Array.isArray(rows) ? rows : []).filter((s) => s && (s.is_live === 1 || s.is_live === true) && !s.is_nsfw && isUserSubject(s.creator_subject_id) && /^[A-Za-z0-9_-]{1,40}$/.test(String(s.username || '')))
             .sort((a, b) => (Number(b.viewer_count) || 0) - (Number(a.viewer_count) || 0))
             .slice(0, MAX)
             .map((s) => ({
-                username: String(s.username), name: str(s.display_name, 60) || String(s.username), title: str(s.title, 120),
+                subject: s.creator_subject_id, username: String(s.username), name: str(s.display_name, 60) || String(s.username), title: str(s.title, 120),
                 category: str(s.chosen_category || s.category, 40), viewers: Math.max(0, Number(s.viewer_count) || 0),
-                started_at: str(s.started_at, 40), url: `${config.liveUrl}/@${encodeURIComponent(String(s.username))}`,
+                started_at: str(s.started_at, 40), url: `${config.liveUrl}/u/${encodeURIComponent(s.creator_subject_id)}`,
             }));
     }
 

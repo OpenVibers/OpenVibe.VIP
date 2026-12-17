@@ -15,6 +15,7 @@
  * keys come from VIP's own ids, so a retried call returns Billing's first answer.
  */
 const { fail, prefixedId, iso } = require('../util');
+const { creatorPath, checkoutReturn } = require('../creator-links');
 const { BillingCallError } = require('../billing-client');
 
 function billingProblem(err) {
@@ -37,8 +38,10 @@ function createCheckout({ db, now, config, billing, creators, plans, entitlement
         const plan = await plans.byId(String(planId || ''));
         if (!plan || plan.status !== 'published') fail(404, 'vip.plan_not_found', 'no published plan with that id');
         if (!plan.billing_kind) fail(409, 'vip.checkout.unavailable', 'this plan is not sold through Billing yet');
-        const creator = await creators.byId(plan.creator_id);
-        if (!creator || creator.status !== 'active' || !creator.subject) fail(409, 'vip.checkout.unavailable', 'this creator is not taking new members');
+        // The checkout API can receive a saved plan ID without a preceding visit to its page.
+        // Check the same active subject here too, before creating an intent or charging credit.
+        const [creator] = await creators.project([await creators.byId(plan.creator_id)]);
+        if (!creatorPath(creator)) fail(409, 'vip.checkout.unavailable', 'this creator is not taking new members');
         if (creator.subject === member) fail(422, 'vip.checkout.self', 'you cannot join your own plan');
         const p = String(provider || '').toLowerCase();
         if (!config.billing.providers.includes(p)) fail(422, 'vip.checkout.provider_unavailable', `provider must be one of ${config.billing.providers.join(', ') || '(none configured)'}`);
@@ -89,8 +92,8 @@ function createCheckout({ db, now, config, billing, creators, plans, entitlement
         try {
             out = await billing.createIntent({
                 provider: p, subject: member, creator: creator.subject, tier: Number(plan.billing_tier) || 1, autoRenew,
-                successUrl: successUrl || `${config.baseUrl}/me?joined=${encodeURIComponent(creator.username || '')}`,
-                cancelUrl: cancelUrl || `${config.baseUrl}/${encodeURIComponent(creator.username || '')}`,
+                successUrl: checkoutReturn(successUrl, config.baseUrl, creator) || `${config.baseUrl}/me?joined=${encodeURIComponent(creator.subject)}`,
+                cancelUrl: checkoutReturn(cancelUrl, config.baseUrl, creator) || `${config.baseUrl}${creatorPath(creator)}`,
                 key: `vip:checkout:${id}`, traceparent, assertion,
             });
         } catch (e) { await mark({ status: 'failed', error: String(e.code || e.message).slice(0, 200) }); billingProblem(e); }

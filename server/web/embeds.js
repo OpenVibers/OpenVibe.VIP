@@ -3,16 +3,16 @@
 /**
  * Embeds for other products and other sites: a creator's membership card, badge and widget.
  *
- *   GET /embed/:username/card.json   the public card (server/domain/cards.js), CORS-open
- *   GET /embed/:username/badge.svg   the creator's member badge as an SVG image
- *   GET /embed/:username/widget      an HTML widget for an <iframe>: member count and a join link
+ *   GET /embed/u/:subject/card.json   the public card (server/domain/cards.js), CORS-open
+ *   GET /embed/u/:subject/badge.svg   the creator's member badge as an SVG image
+ *   GET /embed/u/:subject/widget      an HTML widget for an <iframe>: member count and a join link
  *
  * They are the same for everyone. They are mounted before the cookie parser and never read a cookie,
  * a token or the viewer. They set no cookie, run no script and carry nothing private: published plans,
  * perk names, a member count the creator may switch off, never who the members are.
  *
  * Headers:
- *   card.json   Access-Control-Allow-Origin: * (no credentials), Cache-Control public
+ *   card.json   Access-Control-Allow-Origin: * (no credentials), Cache-Control no-store
  *   badge.svg   image/svg+xml, CSP default-src 'none'; sandbox (inert if opened directly),
  *               Cross-Origin-Resource-Policy: cross-origin (usable as an <img> anywhere)
  *   widget      CSP default-src 'none', the style allowed by its hash, form-action/base-uri 'none',
@@ -23,7 +23,6 @@ const crypto = require('crypto');
 const express = require('express');
 const { esc } = require('../util');
 
-const USERNAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$/;
 // XML 1.0 forbids most control characters; a name carrying one would break the SVG.
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const xml = (s) => esc(String(s == null ? '' : s).replace(CONTROL, ''));
@@ -83,26 +82,25 @@ function createEmbedRoutes({ domain, config }) {
     const frameAncestors = config.embeds.frameAncestors;
 
     /** The creator and its card, or null (unknown handle, suspended, no published plan). */
-    async function lookup(username) {
-        if (!USERNAME_RE.test(String(username || ''))) return null;
-        const c = await creators.byUsername(username);
+    async function lookup({ subject, username }) {
+        const c = subject ? await creators.person(subject) : await creators.byUsername(username);
         const card = c ? await cards.card(c) : null;
         return card ? { c, card } : null;
     }
     const common = (res) => res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex' });
 
-    r.get('/:username/card.json', async (req, res, next) => {
+    r.get(['/u/:subject/card.json', '/:username/card.json'], async (req, res, next) => {
         try {
-            const found = await lookup(req.params.username);
+            const found = await lookup(req.params);
             common(res).set({ 'Access-Control-Allow-Origin': '*', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" });
             if (!found) return res.status(404).set('Cache-Control', 'no-store').json({ code: 'vip.creator_not_found', detail: 'no public membership card for this name' });
             return res.set('Cache-Control', 'no-store').json(found.card);
         } catch (e) { return next(e); }
     });
 
-    r.get('/:username/badge.svg', async (req, res, next) => {
+    r.get(['/u/:subject/badge.svg', '/:username/badge.svg'], async (req, res, next) => {
         try {
-            const found = await lookup(req.params.username);
+            const found = await lookup(req.params);
             common(res).set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' });
             if (!found) return res.status(404).set('Cache-Control', 'no-store').type('text/plain').send('No member badge for this name.\n');
             return res.status(200).set('Cache-Control', 'no-store').type('image/svg+xml; charset=utf-8')
@@ -110,10 +108,10 @@ function createEmbedRoutes({ domain, config }) {
         } catch (e) { return next(e); }
     });
 
-    r.get('/:username/widget', async (req, res, next) => {
+    r.get(['/u/:subject/widget', '/:username/widget'], async (req, res, next) => {
         try {
             const theme = ['light', 'dark'].includes(req.query.theme) ? req.query.theme : 'auto';
-            const found = await lookup(req.params.username);
+            const found = await lookup(req.params);
             common(res).set({
                 'Content-Security-Policy': [`default-src 'none'`, `style-src ${HASH[theme]}`, "img-src 'none'", "base-uri 'none'", "form-action 'none'", `frame-ancestors ${frameAncestors}`].join('; '),
                 'Referrer-Policy': 'strict-origin-when-cross-origin',

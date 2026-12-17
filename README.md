@@ -28,7 +28,7 @@ The nine authority tables (VIP is their only writer):
 
 | Table | Holds |
 |---|---|
-| `vip_creators` | a creator (a Network `usr_` subject, with a cached handle for `/@username`; the old `/:username` 301s there) or the network itself |
+| `vip_creators` | a creator (a Network `usr_` subject, served at `/u/:subject`; local names are labels only) or the network itself |
 | `vip_plans` | a plan: status (draft/published/archived), the Billing product it is sold as, its current version |
 | `vip_plan_versions` | **immutable** plan terms, one row per edit (database triggers refuse UPDATE/DELETE except the one-time publish stamp) |
 | `vip_perks` | perk definitions (creator or network scope): badge, emote, gated content, room, role, other |
@@ -240,7 +240,7 @@ handle or `network`.
 |---|---|---|---|
 | `GET /api/health`, `/api/ready`, `/release.json`, `/metrics` | — | — | liveness; truthful readiness (db required; Network key and Billing optional → degraded); release; loopback metrics |
 | `GET /creators/:ref` | — (public) | owner sees drafts | creator, published plans, own perks |
-| `GET /creators/:ref/card` | — (public) | — | the membership card (below), the same as `/embed/:username/card.json` |
+| `GET /creators/:ref/card` | — (public) | — | the membership card (below), the same as `/embed/u/:subject/card.json` |
 | `GET /plans?creator=&include=drafts,archived` | `vip.plan.list` for drafts | owner | plans with current/draft versions |
 | `GET /plans/:id`, `GET /plans/:id/versions` | `vip.plan.list` for drafts | owner | a plan; its version history (published versions are public) |
 | `POST /plans` | `vip.plan.create` (body `creator`) | self / staff for `network` | create (v1) at `tier` (else the next free one), optionally `publish` and `price_cents` (the tier's monthly price, set on Billing) |
@@ -337,6 +337,35 @@ README repeats its bound and its own test drives the product through a change.
 Live's badge mapping (`live chat_badge`, `live powerchat_overlay`, `live ai_context`) and Chat's
 (`chat badge`) are declared as product bindings of the network perk `subscriber-badge`.
 
+### Creator link compatibility
+
+Use `/u/<usr_…>`, `/u/<usr_…>/plans/<slug>` and `/embed/u/<usr_…>/…` for saved links.
+The HTML page renders directly by subject. Join forms, sign-in returns and VIP-owned checkout
+callbacks stay on that subject. External payment and service return URLs keep their contracts.
+
+Deploy Network's guarded `GET /internal/identity/resolve?legacy_username=…` first. VIP requests
+`identity.subject.resolve` and checks `legacy_link: true` plus the current subject projection.
+Historical `/name`, `/@name` and `/embed/name/…` use this guard. Never substitute a public
+current-name lookup. An old or malformed answer, reused name, expired or suppressed alias, and
+missing account give no recipient. A legacy join requires a current name and a matching plan.
+
+Before the first username reuse, an outage may leave a legacy public profile GET (including its
+Markdown twin) available as a non-cacheable, public-only page. This requires a timeout, transport
+error, 429 or server failure and exactly one case-folded active local creator with a published
+plan. No recipient link, checkout form, identity mapping or private member content is supplied,
+whether or not the stored subject is usable. An explicitly denied, absent or mismatched answer
+never activates it. Terms, subject URLs, embeds, APIs and writes do not fall back.
+
+Set `VIP_LEGACY_PROFILE_STRICT=1` on **every** VIP instance before enabling username reuse and
+verify it as part of the coordinated reuse gate, together with `TIPS_LEGACY_PROFILE_STRICT=1`.
+VIP also goes strict if `NETWORK_USERNAME_ENABLED=1` is injected in its process; do not rely on
+the Network flag propagating between services. Keep strict mode set through flag rollbacks and
+never roll back to a VIP release with an unguarded name lookup after reuse has been enabled.
+
+Live tiles require `creator_subject_id` from Live; a name alone cannot relate a stream to a plan.
+Rehearse with `npm test -- legacy-profile-outage legacy-route-coverage recipient-links`;
+the local Network and Billing fixtures use no production credentials.
+
 ## Card, badge and widget (`/embed`)
 
 The reusable membership endpoints of roadmap §11.3, for a creator's stream page, their own site, or any
@@ -345,9 +374,9 @@ other product. They cover creators with at least one published plan ([server/dom
 
 | Endpoint | What | Headers |
 |---|---|---|
-| `GET /embed/:username/card.json` (and `GET /api/v1/creators/:ref/card`) | plan names, descriptions, benefits and version (the terms new members buy), perks (key, name, kind), join and terms links, whether joining is open, Billing's price and period, the member count, the badge and widget URLs | `Access-Control-Allow-Origin: *` (no credentials), `Cache-Control: public, max-age=60` |
-| `GET /embed/:username/badge.svg` | a two-part badge, "★ <badge perk>" and the creator's name, for an `<img>` | `image/svg+xml`, CSP `default-src 'none'; sandbox`, `Cross-Origin-Resource-Policy: cross-origin`, cached 5 min |
-| `GET /embed/:username/widget[?theme=light\|dark]` | an HTML widget for an `<iframe>`: name, member count, up to three plans with their perks, a join link that opens openvibe.vip in a new tab | CSP `default-src 'none'`, the one inline style allowed by its hash, `form-action`/`base-uri 'none'`, `frame-ancestors` from `VIP_WIDGET_FRAME_ANCESTORS` (any site by default) |
+| `GET /embed/u/:subject/card.json` (and `GET /api/v1/creators/:ref/card`) | plan names, descriptions, benefits and version (the terms new members buy), perks (key, name, kind), join and terms links, whether joining is open, Billing's price and period, the member count, the badge and widget URLs | `Access-Control-Allow-Origin: *` (no credentials), `Cache-Control: no-store` |
+| `GET /embed/u/:subject/badge.svg` | a two-part badge, "★ <badge perk>" and the creator's name, for an `<img>` | `image/svg+xml`, CSP `default-src 'none'; sandbox`, `Cross-Origin-Resource-Policy: cross-origin`, no-store |
+| `GET /embed/u/:subject/widget[?theme=light\|dark]` | an HTML widget for an `<iframe>`: name, member count, up to three plans with their perks, a join link that opens openvibe.vip in a new tab | CSP `default-src 'none'`, the one inline style allowed by its hash, `form-action`/`base-uri 'none'`, `frame-ancestors` from `VIP_WIDGET_FRAME_ANCESTORS` (any site by default) |
 
 **Safe to embed:**
 - The endpoints are the same for everyone. They are mounted before the cookie parser and never read a
@@ -367,13 +396,13 @@ memberships* card gives the creator the badge and widget HTML and the card URL.
 
 ## Pages (server-rendered, useful without JavaScript, OpenVibe Frame)
 
-`/` directory of creators with published plans · `/@username` a creator's plans (terms, perks,
+`/` directory of creators with published plans · `/u/:subject` a creator's plans (terms, perks,
 Billing's price and period from `GET /api/v1/rates`, join form) and their members-only posts (the
-title and the tier are public, the text only for a member of that tier) · `/@username/plans/:slug` public terms
+title and the tier are public, the text only for a member of that tier) · `/u/:subject/plans/:slug` public terms
 history · `/me` your memberships, the version you joined under, cancel, badge preference ·
 `/dashboard` plans, versions, perks and bindings, members, members-only resources, the members-only
 posts (write, hide) and, for staff, the moderation list, the badge and
-widget to share and the member-count switch (`?as=network` for staff) · `/embed/:username/…` (above) · `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt` · `/terms`, `/privacy`, `/dmca`
+widget to share and the member-count switch (`?as=network` for staff) · `/embed/u/:subject/…` (above) · `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt` · `/terms`, `/privacy`, `/dmca`
 (openvibe-shared legal). Navbar from `https://openvibe.network/shared/navbar.js`, SSR footer and
 `<noscript>` navigation from openvibe-shared. Forms carry HMAC anti-forgery tokens
 (`VIP_FORM_SECRET`); cookies are SameSite=Lax. No feed: plans are not a publication stream.

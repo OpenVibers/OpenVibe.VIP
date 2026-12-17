@@ -10,8 +10,8 @@
  *   /api/v1/*                     API (service tokens + user tokens, see api/v1.js)
  *   POST /internal/events         Billing events from OpenVibe.Events (signed webhook + inbox)
  *   /auth/*                       Network SSO session for the pages
- *   /embed/:username/card.json|badge.svg|widget   public card, badge and widget (no cookies, see web/embeds.js)
- *   /, /me, /dashboard, /:username …  server-rendered pages
+ *   /embed/u/:subject/card.json|badge.svg|widget   public card, badge and widget (no cookies, see web/embeds.js)
+ *   /, /me, /dashboard, /u/:subject …  server-rendered pages
  *
  * createApp({ config, db, keys, billing, outbox, now, fetchImpl, eventsFetch, liveNow, log }) — all injectable.
  */
@@ -44,8 +44,7 @@ const pages = require('./web/pages');
 const VERSION = require('../package.json').version;
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
-// Names the site's own routes use; an old /<name> link for one of these is never a creator page.
-const RESERVED_CREATOR = new Set(['u', 'me', 'dashboard', 'auth', 'api', 'internal', 'css', 'js', 'terms', 'privacy', 'dmca', 'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt', 'release.json', 'metrics', 'favicon.ico', 'embed']);
+const { creatorPath, RESERVED, isHandle } = require('./creator-links');
 
 async function createApp(opts = {}) {
     const config = opts.config || loadConfig();
@@ -164,30 +163,42 @@ async function createApp(opts = {}) {
         },
     }));
     const liveNow = opts.liveNow || require('./live-now').createLiveNow({ config, fetchImpl, log });
-    // Old root creator links (and their .md twins) move to /@name with one 301, before the agent layer, which
-    // would otherwise sign /name.md with the old path as its canonical. Reserved names and unknown creators
-    // fall through (404), and only GET/HEAD move.
+    const agentPages = require('./agent-pages').createAgentPages({ domain, config, layout, liveNow });
+    // Bare historical links and all handle-addressed Markdown twins move directly to the
+    // subject before the agent layer can publish a mutable canonical URL or cache the answer.
     app.use(async (req, res, next) => {
         if (!['GET', 'HEAD'].includes(req.method)) return next();
-        const m = /^\/([^/@][^/]*)(\/plans\/[^/]+)?(\.md)?$/.exec(req.path);
-        if (!m) return next();
-        if (RESERVED_CREATOR.has(String(m[1]).toLowerCase())) return next();
-        let c;
-        try { c = await domain.creators.byUsername(m[1]); } catch { return next(); }
-        if (!c || c.status !== 'active') return next();
-        const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+        const m = /^\/(@?)([^/]+?)(\/plans\/[a-zA-Z0-9-]+)?(\.md)?\/?$/.exec(req.path);
+        if (!m || RESERVED.has(req.path.slice(1).toLowerCase())) return next();
+        const twin = m[4] || req.query.format === 'markdown' || String(req.headers.accept || '').includes('text/markdown');
+        if (m[1] && !twin) return next(); // ordinary /@name pages are checked in the web router
+        let name;
+        try { name = decodeURIComponent(m[2]); } catch { return next(); }
+        if (!isHandle(name) || RESERVED.has(name.toLowerCase())) return next();
         res.set('Cache-Control', 'no-store');
-        return res.redirect(302, `/@${encodeURIComponent(c.username)}${m[2] || ''}${m[3] || ''}${q}`);
+        try {
+            const found = req.method === 'GET' && !m[3]
+                ? await domain.creators.legacyPublicPage(name)
+                : { creator: await domain.creators.byUsername(name) };
+            if (found.local) {
+                const markdown = Boolean(m[4] || req.query.format === 'markdown' || req.accepts(['html', 'text/markdown']) === 'text/markdown');
+                return await agentPages.serveLegacyCreator(res, found.creator, { markdown });
+            }
+            const path = creatorPath(found.creator);
+            if (!path) return res.sendStatus(404);
+            const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+            return res.redirect(302, `${path}${m[3] || ''}${m[4] || ''}${q}`);
+        } catch (err) { return next(err); }
     });
     // The agent layer (openvibe-shared/agent-layer): /.well-known/agent.json and the Markdown twins of the
     // public pages (server/agent-pages.js). The pages keep their own routes — a signed-in viewer's member
     // state, join form and anti-forgery token are theirs — so only the manifest and twin requests reach
     // this mount; the pages advertise the twin themselves (web/layout.js and web/routes.js).
-    const webRoutes = createWebRoutes({ domain, config, layout, userAuth, liveNow });
+    const webRoutes = createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegacyCreator: agentPages.serveLegacyCreator });
     const agentLayer = express();
     require('openvibe-shared/agent-layer').mount(agentLayer, {
         descriptor: require('./agent-descriptor'),
-        render: require('./agent-pages').createAgentPages({ domain, config, layout, liveNow }).renderPublicPage,
+        render: agentPages.renderPublicPage,
     });
     app.use((req, res, next) => {
         const twin = req.path.endsWith('.md') || (req.query && req.query.format === 'markdown') || String(req.headers.accept || '').includes('text/markdown');

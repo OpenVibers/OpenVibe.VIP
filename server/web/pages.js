@@ -11,6 +11,7 @@ const showcase = require('openvibe-shared/showcase');
 const kit = require('openvibe-shared/kit');
 const glyphs = require('openvibe-shared/glyphs');
 const { esc } = require('../util');
+const { creatorPath } = require('../creator-links');
 
 const fmtDate = (s) => {
     if (!s) return '';
@@ -91,7 +92,7 @@ const S = require('./short');
 // icons use, without a script or a font. It carries its own aria-hidden, so a screen reader reads the
 // line, not the lock.
 const lockGlyph = '<span style="display:inline-block;width:1.05em;height:1.05em;line-height:1;vertical-align:-.18em;margin-right:.3em">' + glyphs.svg('lock', { size: 16 }) + '</span>';
-const avatar = (networkUrl, username, size) => `<img class="vip-avatar" src="${esc(networkUrl)}/avatar/${encodeURIComponent(username)}?s=${size}" width="${size}" height="${size}" alt="" loading="lazy" decoding="async">`;
+const avatar = (networkUrl, creator, size) => `<img class="vip-avatar" src="${esc(networkUrl)}/avatar${creatorPath(creator)}?s=${size}" width="${size}" height="${size}" alt="" loading="lazy" decoding="async">`;
 const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 /**
@@ -101,9 +102,11 @@ const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one :
  * each plan, and a creator's page shows it before anyone joins. live: server/live-now.js (Live's public stream list).
  */
 function home({ creators, live = [], networkUrl = 'https://openvibe.network' }) {
-    const onAir = new Map(live.map((s) => [String(s.username).toLowerCase(), s]));
-    const liveCreators = creators.filter((c) => c.username && onAir.has(c.username.toLowerCase())).map((c) => ({ c, s: onAir.get(c.username.toLowerCase()) }));
-    const ordered = [...liveCreators.map((x) => x.c), ...creators.filter((c) => !c.username || !onAir.has(c.username.toLowerCase()))];
+    // A cached Live stream can outlast a rename. Never join its title or Watch link to a plan by name.
+    creators = creators.filter((c) => creatorPath(c) && c.username);
+    const onAir = new Map(live.map((s) => [s.subject, s]));
+    const liveCreators = creators.filter((c) => onAir.has(c.subject.id)).map((c) => ({ c, s: onAir.get(c.subject.id) }));
+    const ordered = [...liveCreators.map((x) => x.c), ...creators.filter((c) => !onAir.has(c.subject.id))];
 
     const stats = [];
     if (creators.length) stats.push(`<div><dt>${plural(creators.length, 'creator', 'creators')}</dt><dd>offer a membership</dd></div>`);
@@ -113,10 +116,10 @@ function home({ creators, live = [], networkUrl = 'https://openvibe.network' }) 
 
     const liveSection = liveCreators.length ? `
 <section class="sc-sec" id="live" aria-labelledby="live-h"><h2 id="live-h">Live now</h2><p class="sc-lede">Creators with a membership who are streaming on OpenVibe.Live right now.</p>
-<ul class="vip-live">${liveCreators.map(({ c, s }) => `<li>${avatar(networkUrl, c.username, 48)}<div class="vip-live-main"><p class="vip-live-name"><b>${esc(c.display_name || c.username)}</b> <span class="vip-live-pill">Live</span></p>${s.title ? `<p class="vip-live-title">${esc(s.title)}</p>` : ''}<p class="muted small">${s.category ? `${esc(s.category)} · ` : ''}${plural(s.viewers, 'viewer', 'viewers')}</p><p class="vip-live-links"><a href="${esc(s.url)}" rel="noopener">Watch</a><a href="/@${encodeURIComponent(c.username)}">See the plan</a></p></div></li>`).join('')}</ul></section>` : '';
+<ul class="vip-live">${liveCreators.map(({ c, s }) => `<li>${avatar(networkUrl, c, 48)}<div class="vip-live-main"><p class="vip-live-name"><b>${esc(c.display_name || c.username)}</b> <span class="vip-live-pill">Live</span></p>${s.title ? `<p class="vip-live-title">${esc(s.title)}</p>` : ''}<p class="muted small">${s.category ? `${esc(s.category)} · ` : ''}${plural(s.viewers, 'viewer', 'viewers')}</p><p class="vip-live-links"><a href="${esc(s.url)}" rel="noopener">Watch</a><a href="${creatorPath(c)}">See the plan</a></p></div></li>`).join('')}</ul></section>` : '';
 
     const list = ordered.length
-        ? `<ul class="creator-list">${ordered.map((c) => `<li><a href="/@${encodeURIComponent(c.username)}">${avatar(networkUrl, c.username, 40)}<span class="vip-creator-text"><b>${esc(c.display_name || c.username)}</b><span class="muted">@${esc(c.username)}</span></span>${onAir.has(c.username.toLowerCase()) ? '<span class="vip-live-pill">Live</span>' : ''}</a></li>`).join('')}</ul>`
+        ? `<ul class="creator-list">${ordered.map((c) => `<li><a href="${creatorPath(c)}">${avatar(networkUrl, c, 40)}<span class="vip-creator-text"><b>${esc(c.display_name || c.username)}</b><span class="muted">@${esc(c.username)}</span></span>${onAir.has(c.subject.id) ? '<span class="vip-live-pill">Live</span>' : ''}</a></li>`).join('')}</ul>`
         : kit.empty({ icon: 'members', title: 'No creator has published a plan here yet', text: 'A membership is a creator\'s plan: a badge in chat, members-only posts and a members\' room. Be the first to offer one.', action: { href: '#for-creators', label: 'Offer a plan', icon: 'plus' } });
 
     const body = showcase.hero({
@@ -246,7 +249,7 @@ ${mine}</section>${mod}`;
 }
 
 /** The creator's public plan page. */
-function creatorPage({ creator, plans, viewer, member, rates, providers, token, query, isOwner, posts = [] }) {
+function creatorPage({ creator, plans, viewer, member, rates, providers, token, query, isOwner, posts = [], readOnly = false }) {
     const name = creator.display_name || creator.username;
     const status = member && member.status === 'active'
         ? `<div class="card member-box"><p><b>You are a member.</b> ${member.cancel_at_period_end ? `Your membership ends on ${fmtDate(member.expires_at)}.` : `Paid through ${fmtDate(member.expires_at)}.`}</p>
@@ -256,43 +259,43 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
             : '';
     const planCards = plans.length ? plans.map((p) => {
         const v = p.current_version;
-        const join = !p.purchasable
+        const join = readOnly ? '' : !p.purchasable
             ? `<p class="muted">${p.billing_kind && p.status === 'published' ? 'This plan has no price yet, so it cannot be joined.' : 'This plan is not sold through Billing yet.'}</p>`
             : isOwner ? '<p class="muted">The plan you offer your members (you are not subscribed to it).</p>'
                 : member && member.status === 'active' ? ''
                     : !providers.length ? '<p class="muted">Joining through OpenVibe.Billing is not open yet.</p>'
                     : viewer
-                        ? `<form method="post" action="/u/${encodeURIComponent(creator.subject.id)}/join" class="join">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(p.id)}">
+                        ? `<form method="post" action="${creatorPath(creator)}/join" class="join">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(p.id)}">
 <label>Pay with <select name="provider">${providers.map((x) => `<option value="${esc(x)}">${esc(x === 'credit' ? 'your Vibes credit' : x === 'powerchat' ? 'PowerChat' : x)}</option>`).join('')}</select></label>
 <label class="check"><input type="checkbox" name="auto_renew" value="1" checked> Renew automatically</label>
 <button type="submit">Join ${esc(v.name)}</button></form>`
-                        : `<p><a class="button" href="/auth/login?next=${encodeURIComponent(`/@${creator.username}`)}">Sign in to join</a></p>`;
+                        : `<p><a class="button" href="/auth/login?next=${encodeURIComponent(creatorPath(creator))}">Sign in to join</a></p>`;
         return `<article class="card plan" id="plan-${esc(p.slug)}">
 <h2>${esc(v.name)}${plans.filter((x) => x.billing_kind).length > 1 && p.tier ? ` <span class="pill">Tier ${esc(p.tier)}</span>` : ''}</h2>
 ${v.description ? `<p>${esc(v.description)}</p>` : ''}
 ${benefitsAndPerks(v)}
-${p.purchasable ? priceLine(rates, p.price_cents) : ''}
+${!readOnly && p.purchasable ? priceLine(rates, p.price_cents) : ''}
 ${join}
-<p class="muted small">Version ${esc(v.version)} · published ${fmtDate(v.published_at)} · <a href="/@${encodeURIComponent(creator.username)}/plans/${encodeURIComponent(p.slug)}">terms history</a></p>
+<p class="muted small">Version ${esc(v.version)} · published ${fmtDate(v.published_at)}${readOnly ? '' : ` · <a href="${creatorPath(creator)}/plans/${encodeURIComponent(p.slug)}">terms history</a>`}</p>
 </article>`;
     }).join('') : kit.empty({ icon: 'members', title: 'No plan is published yet', text: 'This creator has not published a membership yet.', action: { href: '/', label: 'Find another creator', icon: 'search' } });
     return `<section class="creator-head"><p class="eyebrow">Membership</p><h1>${esc(name)}</h1><p class="muted">@${esc(creator.username)}</p>
 ${creator.bio ? `<p>${esc(creator.bio)}</p>` : ''}</section>
 ${notice(query)}
-${status}
+${readOnly ? '<p class="notice" role="status">Joining is temporarily unavailable while OpenVibe.Network checks are offline.</p>' : status}
 <section class="plans">${planCards}</section>
 ${postsSection(posts)}`;
 }
 
 /** Public terms history of one plan: every published version, unchanged. */
 function planHistory({ creator, plan, versions }) {
-    return `<section><p class="eyebrow"><a href="/@${encodeURIComponent(creator.username)}">${esc(creator.display_name || creator.username)}</a></p>
+    return `<section><p class="eyebrow"><a href="${creatorPath(creator)}">${esc(creator.display_name || creator.username)}</a></p>
 <h1>Terms history</h1>
 <p class="muted">Each edit of a plan is a new version. Members keep the version they joined under; earlier versions are never rewritten.</p>
 ${versions.map((v) => `<article class="card version"><h2>${esc(v.name)} <span class="muted">v${esc(v.version)}</span></h2>
 <p class="muted small">Published ${fmtDate(v.published_at)}${v.change_note ? ` · ${esc(v.change_note)}` : ''}</p>
 ${v.description ? `<p>${esc(v.description)}</p>` : ''}${benefitsAndPerks(v)}</article>`).join('')}
-<p><a href="/@${encodeURIComponent(creator.username)}#plan-${esc(plan.slug)}">Back to the plan</a></p></section>`;
+<p><a href="${creatorPath(creator)}#plan-${esc(plan.slug)}">Back to the plan</a></p></section>`;
 }
 
 /** The member's own status page. */
@@ -302,7 +305,7 @@ function memberPage({ viewer, rows, token, query }) {
 <p><a class="button" href="/auth/login?next=%2Fme">Sign in</a> <a class="button button-quiet" href="/#creators">Browse creators</a></p></section>`;
     }
     const body = rows.length ? rows.map(({ membership: m, creator: c, entitlement: e, preferences: pref }) => {
-        const who = c ? (c.username ? `<a href="/@${encodeURIComponent(c.username)}">${esc(c.display_name || c.username)}</a>` : esc(c.display_name || 'a creator')) : 'a creator';
+        const who = creatorPath(c) ? `<a href="${creatorPath(c)}">${esc(c.display_name || c.username)}</a>` : 'a creator';
         const state = !e ? '<span class="pill">unknown</span>'
             : e.status === 'active' ? `<span class="pill pill-on">active</span> ${e.cancel_at_period_end ? `ends ${fmtDate(e.expires_at)}` : `paid through ${fmtDate(e.expires_at)}`}`
                 : e.status === 'inactive' ? `<span class="pill">ended</span>${e.expires_at ? ` ${fmtDate(e.expires_at)}` : ''}`
@@ -382,7 +385,7 @@ function dashboard({ viewer, creator, isNetwork, isStaff, plans, allPerks, ownPe
 <p><a class="button" href="/auth/login?next=%2Fdashboard">Sign in</a></p></section>`;
     }
     const title = isNetwork ? 'Network plans' : 'Your membership plans';
-    const pageLink = !isNetwork && creator.username ? `<p class="muted">Your public page: <a href="/@${encodeURIComponent(creator.username)}">openvibe.vip/@${esc(creator.username)}</a></p>` : '';
+    const pageLink = !isNetwork && creatorPath(creator) ? `<p class="muted">Your public page: <a href="${creatorPath(creator)}">openvibe.vip${creatorPath(creator)}</a></p>` : '';
     const planOptions = plans.filter((p) => p.status !== 'archived').map((p) => `<option value="${esc(p.id)}">${esc((p.current_version || p.draft_version || {}).name || p.slug)}</option>`).join('');
     return `<section><h1>${title}</h1>${isStaff ? `<p class="muted small">${isNetwork ? '<a href="/dashboard">Your own plans</a>' : '<a href="/dashboard?as=network">Network plans (staff)</a>'}</p>` : ''}${pageLink}${notice(query)}</section>
 ${isNetwork ? '' : `<section class="card"><h2>Profile</h2><form method="post" action="${base}/profile">${csrf(token)}
