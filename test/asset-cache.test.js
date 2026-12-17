@@ -2,8 +2,8 @@
 /**
  * One cache rule for every header (openvibe-shared/cache-policy, plan T11 lane D): a static asset
  * served with the version it was built at (`?v=<hash>`) is immutable for a year; one served without
- * a matching ?v= gets the short public window with stale-while-revalidate. An HTML page takes the
- * HTML policy, and an API/JSON response keeps its own value.
+ * a matching ?v= gets the short public window with stale-while-revalidate. Handle-addressed
+ * widgets and API responses are never cached because a miss or ownership can change.
  */
 const assert = require('assert');
 const { boot, harness } = require('./helpers/app');
@@ -34,16 +34,16 @@ const { test, run } = harness('asset-cache');
         assert.strictEqual(none.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=300');
     });
 
-    test('an HTML widget takes the HTML policy', async () => {
+    test('a handle-addressed HTML widget miss cannot be cached across reassignment', async () => {
         const r = await get('/embed/nobody/widget');
         assert.strictEqual(r.status, 404, r.text);
-        assert.strictEqual(r.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=3600');
+        assert.strictEqual(r.headers.get('cache-control'), 'no-store');
     });
 
-    test('card.json stays a public API window', async () => {
+    test('a handle-addressed card.json miss cannot be cached across registration', async () => {
         const r = await get('/embed/nobody/card.json');
         assert.strictEqual(r.status, 404, r.text);
-        assert.strictEqual(r.headers.get('cache-control'), 'public, max-age=60');
+        assert.strictEqual(r.headers.get('cache-control'), 'no-store');
     });
 
     await run();
