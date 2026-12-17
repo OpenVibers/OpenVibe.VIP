@@ -43,19 +43,21 @@ const { test, run } = harness('embeds');
         assert.strictEqual(r.headers.get('cache-control'), 'no-store');
         assert.strictEqual(r.headers.get('set-cookie'), null);
         const card = JSON.parse(r.text);
-        assert.deepStrictEqual(card.creator, { username: 'lena', display_name: 'Lena', url: 'http://vip.test/@lena' });
+        assert.deepStrictEqual(card.creator, { username: 'lena', display_name: 'Lena', url: `http://vip.test/u/${lena.subject}` });
         assert.deepStrictEqual(card.plans.map((p) => p.name), ['Club'], 'no drafts, no archived plans');
         const club = card.plans[0];
         assert.deepStrictEqual(club.perks.map((p) => [p.key, p.kind]), [['supporter', 'badge'], ['posts', 'gated_content']]);
-        assert.strictEqual(club.join_url, 'http://vip.test/@lena#plan-club');
-        assert.strictEqual(club.terms_url, 'http://vip.test/@lena/plans/club');
+        assert.strictEqual(club.join_url, `http://vip.test/u/${lena.subject}#plan-club`);
+        assert.strictEqual(club.terms_url, `http://vip.test/u/${lena.subject}/plans/club`);
         assert.strictEqual(card.joining_open, true);
         assert.deepStrictEqual(card.price, { price_cents: 499, period_days: 30, charged_by: 'OpenVibe.Billing' });
         assert.deepStrictEqual(card.members, { count: 2, shown: true, stale: false });
         assert.strictEqual(card.badge.label, 'Supporter');
-        assert.strictEqual(card.badge.svg_url, 'http://vip.test/embed/lena/badge.svg');
-        assert.strictEqual(card.widget_url, 'http://vip.test/embed/lena/widget');
-        for (const secret of [lena.subject, ...members.map((m) => m.subject), 'secret-config', 'Secret draft', 'Old terms']) {
+        assert.strictEqual(card.badge.svg_url, `http://vip.test/embed/u/${lena.subject}/badge.svg`);
+        assert.strictEqual(card.widget_url, `http://vip.test/embed/u/${lena.subject}/widget`);
+        // The public creator ID belongs only in the published URLs, never in a private field.
+        assert.ok(!JSON.stringify(card, (_, v) => typeof v === 'string' && v.startsWith('http://vip.test/') ? null : v).includes(lena.subject));
+        for (const secret of [...members.map((m) => m.subject), 'secret-config', 'Secret draft', 'Old terms']) {
             assert.ok(!r.text.includes(secret), `the card leaks ${secret}`);
         }
         const signedIn = await get('/embed/lena/card.json', { Cookie: cookie, Authorization: 'Bearer not-even-checked' });
@@ -84,6 +86,8 @@ const { test, run } = harness('embeds');
         assert.match(r.text, /★ Supporter/);
         assert.match(r.text, />Lena</);
         assert.ok(!/<script|\son\w+=|href=/i.test(r.text), 'no script, handler or link');
+        const svg = require('../server/web/embeds').badgeSvg({ name: '<script>x</script> & "q"', label: 'Member' });
+        assert.ok(svg.includes('&lt;script&gt;x&lt;/script&gt; &amp; &quot;q&quot;'));
         // Updating profile preferences cannot write a separate display name.
         const evil = (await t.page('/dashboard', { user: lena })).text;
         const csrf = t.csrf(evil);
@@ -110,7 +114,7 @@ const { test, run } = harness('embeds');
         assert.strictEqual(r.headers.get('set-cookie'), null);
         assert.ok(!/<script|\son\w+=/i.test(r.text), 'no script or handler');
         assert.match(r.text, /<b>2<\/b> members/);
-        assert.match(r.text, /<a class="b" href="http:\/\/vip\.test\/@lena" target="_blank" rel="noopener noreferrer">Join Lena<\/a>/);
+        assert.ok(r.text.includes(`<a class="b" href="http://vip.test/u/${lena.subject}" target="_blank" rel="noopener noreferrer">Join Lena</a>`));
         assert.match(r.text, /Club · Supporter badge, Members-only posts/);
         for (const m of members) assert.ok(!r.text.includes(m.subject) && !r.text.includes(m.username));
         const signedIn = await get('/embed/lena/widget', { Cookie: cookie });
@@ -126,7 +130,7 @@ const { test, run } = harness('embeds');
     test('the creator can hide their member count', async () => {
         const dash = await t.page('/dashboard', { user: lena });
         assert.match(dash.text, /Share your memberships/);
-        assert.match(dash.text, /\/embed\/lena\/widget/);
+        assert.ok(dash.text.includes(`/embed/u/${lena.subject}/widget`));
         await t.page('/dashboard/profile', { user: lena, method: 'POST', form: { _csrf: t.csrf(dash.text), display_name: 'Lena', bio: '' } });
         const card = JSON.parse((await get('/embed/lena/card.json')).text);
         assert.deepStrictEqual(card.members, { count: null, shown: false, stale: false });

@@ -8,10 +8,11 @@ const fs = require('fs');
 const path = require('path');
 const pages = require('../server/web/pages');
 
+const { ids } = require('openvibe-contracts');
 const creators = [
     { username: 'alma', display_name: 'Alma' },
     { username: 'bo', display_name: 'Bo' },
-];
+].map(c => ({ ...c, kind: 'creator', status: 'active', subject: { type: 'user', id: ids.newId('user') } }));
 const html = pages.home({ creators, live: [], networkUrl: 'https://openvibe.network' });
 
 // The questions are a fold, open in the page and closed on a phone.
@@ -21,7 +22,7 @@ assert.ok(html.includes('document.getElementById("questions-fold")'), 'the fold 
 assert.match(html, /What is a membership\?/);
 assert.ok(html.includes('id="questions"'), 'the questions keep their section');
 // Every creator stays in the page.
-for (const c of creators) assert.ok(html.includes(`href="/@${c.username}"`), `${c.username} is on the page`);
+for (const c of creators) assert.ok(html.includes(`href="/u/${c.subject.id}"`), `${c.username} is on the page`);
 
 // The CSS guard: a fold is a 44 px target and the creators are one row on a phone.
 const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'vip.css'), 'utf8');

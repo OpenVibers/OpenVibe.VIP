@@ -311,10 +311,10 @@ test('a locked post offers a way to join only when a tier that reads it can be j
         const out = await t.page('/@lena', { user: stranger });
         // The tier-1 post: the button, and it points at the plan that opens it.
         assert.strictEqual((out.text.match(/Become a member/g) || []).length, 1, 'only the joinable post offers a way in');
-        assert.ok(out.text.includes('/@lena#plan-tier-1-plan'), 'the link points at the plan that reads it');
+        assert.ok(out.text.includes(`/u/${creator.subject}#plan-tier-1-plan`), 'the link points at the plan that reads it');
         // The tier-2 post: no button, and the line says why.
         assert.ok(out.text.includes('This post is for the members of Tier 2, which is not open to join yet.'));
-        assert.ok(!out.text.includes('/@lena#plan-tier-2-plan'), 'no link to a plan that cannot be joined');
+        assert.ok(!out.text.includes(`/u/${creator.subject}#plan-tier-2-plan`), 'no link to a plan that cannot be joined');
         assert.ok(!out.text.includes('For the first row.'), 'no text of a locked post, either way');
         assert.ok(!out.text.includes('For the second row.'));
         // The lock glyph before the line, drawn by the shared glyph set and hidden from a screen reader.

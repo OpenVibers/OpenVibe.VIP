@@ -12,6 +12,7 @@ const { test, run } = harness('llms-full');
     const t = await boot();
     const creator = t.network.newUser('dana', { role: 'streamer' });
     let plan;
+    const stable = `/u/${creator.subject}`;
 
     test('the full text covers the home, the creator page and the plan terms', async () => {
         const res = await t.call('POST', '/api/v1/plans', { user: creator, body: { name: 'Backstage', description: 'First description', benefits: ['A badge'], publish: true } });
@@ -26,8 +27,8 @@ const { test, run } = harness('llms-full');
         assert.match(full.text, /## Creators/);
         assert.match(full.text, /## Plans/);
         assert.match(full.text, /URL: http:\/\/vip\.test\/\n/, 'the home page');
-        assert.match(full.text, /URL: http:\/\/vip\.test\/@dana\n/, 'the public creator page');
-        assert.match(full.text, new RegExp(`URL: http:\\/\\/vip\\.test\\/@dana\\/plans\\/${plan.slug}\\n`), 'the plan terms page');
+        assert.ok(full.text.includes(`URL: http://vip.test${stable}\n`), 'the public creator page');
+        assert.ok(full.text.includes(`URL: http://vip.test${stable}/plans/${plan.slug}\n`), 'the plan terms page');
         assert.match(full.text, /First description/, 'the full plan text, never clipped');
         assert.match(full.text, /@dana/);
     });

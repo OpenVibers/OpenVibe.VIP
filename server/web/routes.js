@@ -6,8 +6,8 @@
  *   GET  /                          directory of creators with published plans
  *   GET  /me                        the viewer's memberships, the version each was bought under, cancel
  *   GET  /dashboard[?as=network]    creator dashboard: plans, versions, perks, members, gated resources
- *   GET  /:username                 a creator's plan page (join through Billing)
- *   GET  /:username/plans/:slug     that plan's public terms history
+ *   GET  /u/:subject                 a creator's plan page (join through Billing)
+ *   GET  /u/:subject/plans/:slug     that plan's public terms history
  *   GET  /robots.txt, /sitemap.xml, /llms.txt, /llms-full.txt
  *
  * Every POST needs the signed-in viewer and the form's anti-forgery token; it acts through the same
@@ -25,7 +25,7 @@ const { viewerMiddleware } = require('./session');
 const { createForms } = require('./forms');
 const pages = require('./pages');
 
-const RESERVED = new Set(['u', 'me', 'dashboard', 'auth', 'api', 'internal', 'css', 'js', 'terms', 'privacy', 'dmca', 'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt', 'release.json', 'metrics', 'favicon.ico', 'embed']);
+const { creatorPath, RESERVED } = require('../creator-links');
 // The sitemap's lastmod: when this server booted — a real date, computed once, never per request.
 const BOOT_AT = new Date().toISOString();
 
@@ -127,7 +127,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
     })));
     router.get('/sitemap.xml', async (req, res) => {
         // 12-15 (the owner: "anything not offered to search engines is offered"): the update log is indexed and was in no sitemap.
-        const urls = [{ loc: `${config.baseUrl}/`, lastmod: BOOT_AT }, { loc: `${config.baseUrl}/updates`, lastmod: BOOT_AT }, ...(await creators.listPublic({ limit: 5000 })).map((c) => ({ loc: `${config.baseUrl}/@${encodeURIComponent(c.username)}`, lastmod: BOOT_AT }))];
+        const urls = [{ loc: `${config.baseUrl}/`, lastmod: BOOT_AT }, { loc: `${config.baseUrl}/updates`, lastmod: BOOT_AT }, ...(await creators.listPublic({ limit: 5000 })).map((c) => ({ loc: `${config.baseUrl}${creatorPath(c)}`, lastmod: BOOT_AT }))];
         res.type('application/xml').send(seo.sitemapXml(urls));
     });
     // /llms.txt (llmstxt.org): a plain-markdown map of the site for language-model crawlers.
@@ -175,14 +175,14 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
                 const v = p.current_version;
                 about.push(`Plan ${v.name} (version ${v.version})${v.description ? `: ${v.description}` : ''}`);
             }
-            creatorPages.push({ title: `${name} memberships`, url: `/@${c.username}`, text: about.join('\n\n') });
+            creatorPages.push({ title: `${name} memberships`, url: creatorPath(c), text: about.join('\n\n') });
             for (const p of planRows) {
                 const body = [`The published terms of ${name}'s ${p.current_version.name} plan on OpenVibe.VIP. Each edit is a new version; a member keeps the version they joined under.`];
                 for (const v of (p.versions || []).filter((x) => x.published_at)) {
                     const terms = termsText(v);
                     body.push(`Version ${v.version}${v.published_at ? ` (published ${String(v.published_at).slice(0, 10)})` : ''}${terms ? `\n${terms}` : ''}`);
                 }
-                planPages.push({ title: `${name}: ${p.current_version.name} terms`, url: `/@${c.username}/plans/${p.slug}`, text: body.join('\n\n') });
+                planPages.push({ title: `${name}: ${p.current_version.name} terms`, url: `${creatorPath(c)}/plans/${p.slug}`, text: body.join('\n\n') });
             }
         }
         return seo.llmsFull({
@@ -221,10 +221,14 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
         try {
             const rows = [];
             if (req.viewer) {
-                for (const m of await memberships.forMember(req.viewer.subject)) {
-                    const c = await creators.byId(m.creator_id);
+                const owned = await memberships.forMember(req.viewer.subject);
+                const records = await Promise.all(owned.map(m => creators.byId(m.creator_id)));
+                // Losing a public identity must not remove the member's own terms or cancel button.
+                const profiles = await creators.project(records);
+                for (const [i, m] of owned.entries()) {
+                    const c = records[i];
                     const e = c && c.subject ? await entitlements.check(req.viewer.subject, c.subject, { mode: 'auto' }) : null;
-                    rows.push({ membership: await memberships.present(m), creator: creators.present(c), entitlement: e, preferences: await memberships.preferences(req.viewer.subject, m.creator_id) });
+                    rows.push({ membership: await memberships.present(m), creator: creators.present(profiles[i]), entitlement: e, preferences: await memberships.preferences(req.viewer.subject, m.creator_id) });
                 }
             }
             send(res, 200, { title: 'Your memberships', active: 'memberships', robots: 'noindex,nofollow', canonicalPath: '/me', viewer: req.viewer, body: pages.memberPage({ viewer: req.viewer, rows, token: req.viewer ? forms.token(req.viewer.subject) : '', query: req.query }) });
@@ -258,6 +262,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
             let creator;
             try { creator = await dashCreator(req); } catch (e) { return send(res, 403, { title: 'Dashboard', robots: 'noindex,nofollow', viewer: req.viewer, body: pages.errorPage({ status: 403, title: 'Not allowed', message: e.detail }) }); }
             const isNetwork = creator.kind === 'network';
+            if (!isNetwork) creator = await creators.person(creator.subject) || { ...creator, username: null, display_name: null };
             const planList = (await Promise.all((await plans.list({ creatorId: creator.id, includeDrafts: true, includeArchived: true })).map(async (p) => await plans.present(p, { withVersions: true }))));
             const planRows = isNetwork ? planList : await prices.withPrices(creator.subject, planList);
             const priceTable = isNetwork ? null : await prices.forCreator(creator.subject);
@@ -422,24 +427,20 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
     }, { backTo: '/dashboard' });
 
     // ── Creator pages ────────────────────────────────────────
+    const readCreator = ({ subject, username }) => {
+        if (subject) return creators.person(subject);
+        return RESERVED.has(username.toLowerCase()) ? null : creators.byUsername(username);
+    };
     const canonicalRedirect = (req, res, c, suffix = '') => {
         const query = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
-        return res.set('Cache-Control', 'no-store').redirect(302, `/@${encodeURIComponent(c.username)}${suffix}${query}`);
+        return res.set('Cache-Control', 'no-store').redirect(302, `${creatorPath(c)}${suffix}${query}`);
     };
-    router.get('/u/:subject', async (req, res, next) => {
-        try {
-            const c = await creators.person(req.params.subject);
-            if (!c || c.status !== 'active') return notFound(req, res);
-            return canonicalRedirect(req, res, c);
-        } catch (err) { next(err); }
-    });
-    router.get('/@:username', async (req, res, next) => {
+    router.get(['/u/:subject', '/@:username'], async (req, res, next) => {
         try {
             res.set('Cache-Control', 'no-store');
-            if (RESERVED.has(req.params.username.toLowerCase())) return notFound(req, res);
-            const c = await creators.byUsername(req.params.username);
-            if (!c || c.status !== 'active') return notFound(req, res);
-            if (c.username !== req.params.username) return canonicalRedirect(req, res, c);
+            const c = await readCreator(req.params);
+            if (!c) return notFound(req, res);
+            if (req.params.username && c.username !== req.params.username) return canonicalRedirect(req, res, c);
             const list = await prices.withPrices(c.subject, (await Promise.all((await plans.list({ creatorId: c.id })).map(async (p) => await plans.present(p)))));
             const isOwner = !!(req.viewer && req.viewer.subject === c.subject);
             const member = req.viewer && !isOwner ? await entitlements.check(req.viewer.subject, c.subject, { mode: 'auto' }) : null;
@@ -463,11 +464,11 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
                     id: row.id, title: row.title, tiers, published_at: row.published_at,
                     image: row.image_id ? { id: row.image_id, url: row.image_url } : null,
                     unlocked: !!access.unlocked, body_html: access.unlocked ? row.body_html : null,
-                    join_url: target ? `/@${encodeURIComponent(c.username)}#plan-${encodeURIComponent(target.slug)}` : null,
+                    join_url: target ? `${creatorPath(c)}#plan-${encodeURIComponent(target.slug)}` : null,
                 });
             }
             send(res, 200, {
-                title: `${name} memberships`, active: 'creator', canonicalPath: `/@${c.username}`, viewer: req.viewer,
+                title: `${name} memberships`, active: 'creator', canonicalPath: creatorPath(c), viewer: req.viewer,
                 description: c.bio || `Membership plans from ${name} on OpenVibe.`,
                 // Every creator page the sitemap names is indexable, plans or not (Search Console: 34 listed pages were
                 // noindex; the owner's rule, 11-21: a page in a sitemap is made indexable, never hidden).
@@ -476,46 +477,38 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
             });
         } catch (e) { next(e); }
     });
-    router.get('/@:username/plans/:slug', async (req, res, next) => { try {
-        res.set('Cache-Control', 'no-store');
-        const c = await creators.byUsername(req.params.username);
-        if (!c || c.status !== 'active') return notFound(req, res);
-        if (c.username !== req.params.username) return canonicalRedirect(req, res, c, `/plans/${encodeURIComponent(req.params.slug)}`);
-        const plan = (await plans.list({ creatorId: c.id, includeArchived: true })).find((p) => p.slug === req.params.slug);
-        if (!plan) return notFound(req, res);
-        const versions = (await Promise.all((await plans.versions(plan.id)).filter((v) => v.published_at).map(plans.presentVersion)));
-        return send(res, 200, {
-            title: `Terms history · ${c.display_name || c.username}`, canonicalPath: `/@${c.username}/plans/${plan.slug}`, viewer: req.viewer, robots: 'noindex,follow',
-            body: pages.planHistory({ creator: creators.present(c), plan, versions }),
-        });
-    } catch (e) { next(e); } });
-    // The canonical creator address is /@<username>. The root /<username> form is kept only as a 301 from old
-    // links (query kept); a name that is not an active creator still 404s.
-    const legacyCreator = (suffix) => async (req, res, next) => {
+    router.get(['/u/:subject/plans/:slug', '/@:username/plans/:slug'], async (req, res, next) => {
         try {
-            if (RESERVED.has(String(req.params.username).toLowerCase())) return notFound(req, res);
-            const c = await creators.byUsername(req.params.username);
-            if (!c || c.status !== 'active') return notFound(req, res);
-            const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
             res.set('Cache-Control', 'no-store');
-            return res.redirect(302, `/@${encodeURIComponent(c.username)}${suffix}${q}`);
-        } catch (e) { next(e); }
-    };
-    router.get('/:username', legacyCreator(''));
-    router.get('/:username/plans/:slug', async (req, res, next) => {
-        try {
-            if (RESERVED.has(String(req.params.username).toLowerCase())) return notFound(req, res);
-            const c = await creators.byUsername(req.params.username);
-            if (!c || c.status !== 'active') return notFound(req, res);
-            const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
-            res.set('Cache-Control', 'no-store');
-            return res.redirect(302, `/@${encodeURIComponent(c.username)}/plans/${encodeURIComponent(req.params.slug)}${q}`);
-        } catch (e) { next(e); }
+            const c = await readCreator(req.params);
+            if (!c) return notFound(req, res);
+            const plan = (await plans.list({ creatorId: c.id, includeArchived: true })).find((p) => p.slug === req.params.slug);
+            if (!plan) return notFound(req, res);
+            const suffix = `/plans/${encodeURIComponent(plan.slug)}`;
+            if (req.params.username && c.username !== req.params.username) return canonicalRedirect(req, res, c, suffix);
+            const versions = await Promise.all((await plans.versions(plan.id)).filter((v) => v.published_at).map(plans.presentVersion));
+            return send(res, 200, {
+                title: `Terms history · ${c.display_name || c.username}`, canonicalPath: creatorPath(c) + suffix, viewer: req.viewer, robots: 'noindex,follow',
+                body: pages.planHistory({ creator: creators.present(c), plan, versions }),
+            });
+        } catch (err) { next(err); }
     });
 
-    const join = async (req, res, to) => {
-        const c = req.params.subject ? await creators.person(req.params.subject) : await creators.byUsername(req.params.username, { aliases: false });
-        if (!c || c.status !== 'active') throw new VipError(404, 'vip.creator_not_found', 'no such creator');
+    // Resolve before constructing an SSO or form error return URL. A legacy POST must name the
+    // still-current, never-reused owner and may not follow an alias. The plan must also be theirs.
+    const joinPaths = ['/u/:subject/join', '/@:username/join', '/:username/join'];
+    router.post(joinPaths, async (req, res, next) => {
+        res.set('Cache-Control', 'no-store');
+        try {
+            const { subject, username } = req.params;
+            if (username && RESERVED.has(username.toLowerCase())) return notFound(req, res);
+            req.joinCreator = subject ? await creators.person(subject) : await creators.byUsername(username, { aliases: false });
+            if (!req.joinCreator) return notFound(req, res);
+            return next();
+        } catch (err) { return next(err); }
+    });
+    post(joinPaths, async (req, res) => {
+        const c = req.joinCreator;
         const plan = await plans.byId(String(req.body.plan_id || ''));
         if (!plan || plan.creator_id !== c.id) throw new VipError(404, 'vip.plan_not_found', 'that plan is not offered here');
         const out = await checkout.start({
@@ -525,19 +518,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
         if (out.membership_started) return back(res, '/me', 'ok', `Welcome — you are now a member of ${c.display_name || c.username}.`);
         if (out.checkout_url && !out.checkout_ref) return res.redirect(303, out.checkout_url);
         return send(res, 200, { title: 'Finish joining', robots: 'noindex,nofollow', viewer: req.viewer, body: pages.checkoutPage({ creator: creators.present(c), out }) });
-    };
-    post('/u/:subject/join', join, { backTo: (req) => `/u/${encodeURIComponent(req.params.subject)}` });
-    post('/@:username/join', join, { backTo: (req) => `/@${encodeURIComponent(req.params.username)}` });
-
-    // An old in-flight join form: 308 keeps the method and body while moving it to the canonical address.
-    router.post('/:username/join', async (req, res, next) => {
-        if (String(req.params.username).startsWith('@')) return next();   // the canonical /@:username/join route above
-        try {
-            const c = await creators.byUsername(req.params.username, { aliases: false });
-            if (!c || c.status !== 'active') return notFound(req, res);
-            return res.set('Cache-Control', 'no-store').redirect(307, `/u/${encodeURIComponent(c.subject)}/join`);
-        } catch (e) { next(e); }
-    });
+    }, { backTo: (req) => creatorPath(req.joinCreator) });
 
     return router;
 }

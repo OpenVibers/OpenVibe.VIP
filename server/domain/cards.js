@@ -19,6 +19,7 @@
  * stale), or none is shown. VIP's projection is not used for it: it only holds members someone asked
  * about recently.
  */
+const { creatorPath } = require('../creator-links');
 const BADGE_SUFFIX = /\s+badge$/i;
 
 function createCards({ db, config, creators, plans, perks, billing, prices = null, now, log = console }) {
@@ -79,19 +80,20 @@ function createCards({ db, config, creators, plans, perks, billing, prices = nul
     }
 
     const urls = (c) => {
-        const u = encodeURIComponent(c.username);
+        const path = creatorPath(c);
+        if (!path) return null;
         return {
-            page: `${config.baseUrl}/@${u}`, badge: `${config.baseUrl}/embed/${u}/badge.svg`,
-            widget: `${config.baseUrl}/embed/${u}/widget`, card: `${config.baseUrl}/embed/${u}/card.json`,
+            page: `${config.baseUrl}${path}`, badge: `${config.baseUrl}/embed${path}/badge.svg`,
+            widget: `${config.baseUrl}/embed${path}/widget`, card: `${config.baseUrl}/embed${path}/card.json`,
         };
     };
 
     /** The public card of a creator row, or null when it has none (no handle, suspended, no published plan). */
     async function card(c) {
-        if (!c || c.kind !== 'creator' || c.status !== 'active' || !c.username) return null;
+        const u = urls(c);
+        if (!u || !c.username) return null;
         const list = await publicPlans(c);
         if (!list.length) return null;
-        const u = urls(c);
         const joiningOpen = config.billing.providers.length > 0 && list.some((p) => p.purchasable);
         const [members, sub] = await Promise.all([memberCount(c), list.some((p) => p.purchasable) ? await price() : null]);
         return {

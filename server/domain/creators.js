@@ -2,33 +2,33 @@
 
 /**
  * vip_creators: who offers memberships. A creator is a canonical Network user subject (never a
- * product's integer id); the row's username is a cached handle for the public page /:username,
- * refreshed whenever the creator signs in. The network itself is the creator `network` (staff
- * manage its plans and network-wide perks).
+ * product's integer id); cached labels are never proof of identity or ownership.
+ * The network itself is the creator `network` (staff manage its plans and network-wide perks).
  */
-const { fail, prefixedId, iso, text } = require('../util');
-
+const { fail, prefixedId, iso, text, isUserSubject } = require('../util');
 
 function createCreators({ db, now, directory }) {
     const byId = async (id) => await db.prepare('SELECT * FROM vip_creators WHERE id = ?').get(id) || null;
     const bySubject = async (s) => await db.prepare('SELECT * FROM vip_creators WHERE subject = ?').get(s) || null;
     const network = async () => await byId('network');
-    const projection = (row, name) => row && name && ({ ...row, username: name.username, display_name: name.display_name });
+    const projection = (row, name) => row?.kind === 'creator' && row.status === 'active' && name && row.subject === name.subject
+        ? { ...row, username: name.username, display_name: name.display_name } : null;
     async function byUsername(name, options) {
         if (!directory) return null;
         const identity = await directory.byName(name, options);
         return identity ? projection(await bySubject(identity.subject), identity) : null;
     }
     async function person(subject) {
+        if (!isUserSubject(subject) || !directory) return null;
         const row = await bySubject(subject);
-        if (!row || !directory) return null;
-        return projection(row, (await directory.names([subject])).get(subject));
+        if (!row || row.status !== 'active') return null;
+        return (await project([row]))[0];
     }
 
     /** Registration of a creator never claims a username. Cached columns are compatibility labels, not authority. */
     async function ensure({ subject, origin = 'self' }) {
-        if (!subject) fail(422, 'vip.invalid_subject', 'a creator needs a subject');
-        let row = await bySubject(subject);
+        if (!isUserSubject(subject)) fail(422, 'vip.invalid_subject', 'a creator needs a subject');
+        const row = await bySubject(subject);
         if (row) return row;
         const label = directory ? (await directory.names([subject])).get(subject) : null;
         const at = iso(now());
@@ -53,9 +53,13 @@ function createCreators({ db, now, directory }) {
             AND EXISTS (SELECT 1 FROM vip_plans p WHERE p.creator_id = c.id AND p.status = 'published')
             ORDER BY c.id LIMIT ?`).all(limit);
         if (!directory) return [];
-        const names = await directory.names(rows.map(r => r.subject));
-        return rows.map(r => projection(r, names.get(r.subject))).filter(Boolean);
+        return (await project(rows)).filter(Boolean).sort((a, b) => a.username.localeCompare(b.username));
+    }
 
+    /** Never let an old local display label describe a new owner's plan or membership. */
+    async function project(rows) {
+        const names = directory ? await directory.names(rows.map(r => r?.subject)) : new Map();
+        return rows.map(r => projection(r, names.get(r?.subject)));
     }
 
     function present(c) {
@@ -67,7 +71,7 @@ function createCreators({ db, now, directory }) {
         };
     }
 
-    return { byId, bySubject, byUsername, person, network, ensure, update, listPublic, present };
+    return { byId, bySubject, byUsername, person, project, network, ensure, update, listPublic, present };
 }
 
 module.exports = { createCreators };

@@ -114,9 +114,14 @@ function v1Router({ domain, apiAuth, limits, assertionFor }) {
     };
     const trace = (req) => req.ov && req.ov.traceparent;
 
+    // Published links target the subject. A legacy read may follow a still-held alias; a write
+    // (or any other API lookup through findCreator) never follows an alias.
+    const publicCreator = (ref) => ref === 'network' ? creators.network()
+        : isUserSubject(ref) ? creators.person(ref) : creators.byUsername(ref);
+
     // ── Creators (public) ────────────────────────────────────
     r.get('/creators/:ref', wrap(async (req, res) => {
-        const c = await findCreator(req.params.ref);
+        const c = await publicCreator(req.params.ref);
         if (!c) fail(404, 'vip.creator_not_found', 'no such creator');
         const own = mayManage(req.principal, c, CAP.planList);
         res.json({
@@ -126,10 +131,9 @@ function v1Router({ domain, apiAuth, limits, assertionFor }) {
         });
     }));
 
-    /** The public membership card (server/domain/cards.js): what /embed/:username/card.json serves. */
+    /** The public membership card (server/domain/cards.js): what /embed/u/:subject/card.json serves. */
     r.get('/creators/:ref/card', wrap(async (req, res) => {
-        let creator = await findCreator(req.params.ref);
-        if (creator?.subject && isUserSubject(req.params.ref)) creator = await creators.person(creator.subject);
+        const creator = await publicCreator(req.params.ref);
         const card = await domain.cards.card(creator);
         if (!card) fail(404, 'vip.creator_not_found', 'no public membership card for this creator');
         res.json({ card });
@@ -252,10 +256,15 @@ function v1Router({ domain, apiAuth, limits, assertionFor }) {
         const member = memberSubject(req, req.params.subject, CAP.status);
         const mode = ['projection', 'authoritative'].includes(req.query.mode) ? req.query.mode : 'auto';
         const list = [];
-        for (const m of await memberships.forMember(member)) {
-            const c = await creators.byId(m.creator_id);
+        const owned = await memberships.forMember(member);
+        const records = await Promise.all(owned.map(m => creators.byId(m.creator_id)));
+        const profiles = await creators.project(records);
+        for (const [i, m] of owned.entries()) {
+            const c = records[i];
             const ent = c && c.subject ? await entitlements.check(member, c.subject, { mode, traceparent: trace(req), assertion: await mint(req.headers, member) }) : null;
-            list.push({ ...await memberships.present(m), creator: creators.present(c), entitlement: ent, preferences: await memberships.preferences(member, m.creator_id) });
+            // Keep a member's immutable reference usable even if Network has no public label.
+            const profile = profiles[i] || (c && { ...c, username: null, display_name: null });
+            list.push({ ...await memberships.present(m), creator: creators.present(profile), entitlement: ent, preferences: await memberships.preferences(member, m.creator_id) });
         }
         res.json({ member: { type: 'user', id: member }, memberships: list });
     }));

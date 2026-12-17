@@ -6,7 +6,7 @@
 // noindex on the site, so it has no twin either.
 const pages = require('./web/pages');
 
-const RESERVED = new Set(['me', 'dashboard', 'auth', 'api', 'internal', 'css', 'js', 'terms', 'privacy', 'dmca', 'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt', 'release.json', 'metrics', 'favicon.ico', 'embed']);
+const { creatorPath } = require('./creator-links');
 
 function createAgentPages({ domain, config, layout, liveNow }) {
     const { creators, plans, prices, billing } = domain;
@@ -32,9 +32,8 @@ function createAgentPages({ domain, config, layout, liveNow }) {
         };
     }
 
-    async function creator(username) {
-        if (RESERVED.has(String(username).toLowerCase())) return null;
-        const c = await creators.byUsername(username);
+    async function creator(subject) {
+        const c = await creators.person(subject);
         if (!c || c.status !== 'active') return null;
         const list = await prices.withPrices(c.subject, await Promise.all((await plans.list({ creatorId: c.id })).map(async (p) => await plans.present(p))));
         if (!list.length) return null;   // the site keeps a planless creator page noindex
@@ -44,7 +43,7 @@ function createAgentPages({ domain, config, layout, liveNow }) {
         const name = c.display_name || c.username;
         return {
             html: layout.page({
-                title: `${name} memberships`, active: 'creator', canonicalPath: `/@${c.username}`, robots: 'index,follow',
+                title: `${name} memberships`, active: 'creator', canonicalPath: creatorPath(c), robots: 'index,follow',
                 description: c.bio || `Membership plans from ${name} on OpenVibe.`, viewer: null,
                 body: pages.creatorPage({
                     creator: creators.present(c), plans: list, viewer: null, member: null, rates: chargeRates,
@@ -58,7 +57,7 @@ function createAgentPages({ domain, config, layout, liveNow }) {
         const p = String(path || '/').replace(/\/+$/, '') || '/';
         if (p === '/') return home();
         if (p === '/updates') return updates();
-        const m = /^\/@([^/]+)$/.exec(p);
+        const m = /^\/u\/(usr_[A-Z0-9]+)$/.exec(p);
         if (!m) return null;
         return creator(decodeURIComponent(m[1]));
     }

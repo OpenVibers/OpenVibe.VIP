@@ -41,7 +41,7 @@ function loadConfig(env = process.env) {
         },
         audience: env.VIP_AUDIENCE || 'openvibe.vip',
         // VIP's own client (client `vip` in the Network): service tokens for Billing, Events and the
-        // Network (identity resolve, importer only), and the OAuth code flow for browser sign-in.
+        // Network (creator and legacy link resolution), and the OAuth code flow for browser sign-in.
         oauth: {
             clientId: env.OV_OAUTH_CLIENT_ID || 'vip',
             clientSecret: env.OV_OAUTH_CLIENT_SECRET || '',

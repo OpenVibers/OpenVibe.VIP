@@ -16,6 +16,7 @@
  * terms, but has no checkout until Billing sells it.
  */
 const crypto = require('crypto');
+const { creatorPath } = require('../creator-links');
 const { fail, prefixedId, iso, text, slug, slugify, json } = require('../util');
 
 const BILLING_KINDS = ['channel_subscription'];
@@ -37,8 +38,9 @@ function createPlans({ db, now, outbox, creators, perks, baseUrl = '', indexnow 
         try {
             if (!indexnow || !indexnow.enabled || !baseUrl || !plan) return;
             const creator = await creators.byId(plan.creator_id);
-            if (!creator || !creator.username) return;   // network plans have no public page
-            const page = `${baseUrl}/@${encodeURIComponent(creator.username)}`;
+            const path = creatorPath(creator);
+            if (!path) return;   // network plans have no public page
+            const page = `${baseUrl}${path}`;
             indexnow.pingSoon([page, `${page}/plans/${encodeURIComponent(plan.slug)}`, `${baseUrl}/sitemap.xml`]);
         } catch { /* a ping never fails a publish */ }
     }
