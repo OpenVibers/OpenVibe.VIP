@@ -262,7 +262,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
                 : member && member.status === 'active' ? ''
                     : !providers.length ? '<p class="muted">Joining through OpenVibe.Billing is not open yet.</p>'
                     : viewer
-                        ? `<form method="post" action="/@${encodeURIComponent(creator.username)}/join" class="join">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(p.id)}">
+                        ? `<form method="post" action="/u/${encodeURIComponent(creator.subject.id)}/join" class="join">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(p.id)}">
 <label>Pay with <select name="provider">${providers.map((x) => `<option value="${esc(x)}">${esc(x === 'credit' ? 'your Vibes credit' : x === 'powerchat' ? 'PowerChat' : x)}</option>`).join('')}</select></label>
 <label class="check"><input type="checkbox" name="auto_renew" value="1" checked> Renew automatically</label>
 <button type="submit">Join ${esc(v.name)}</button></form>`
@@ -386,7 +386,7 @@ function dashboard({ viewer, creator, isNetwork, isStaff, plans, allPerks, ownPe
     const planOptions = plans.filter((p) => p.status !== 'archived').map((p) => `<option value="${esc(p.id)}">${esc((p.current_version || p.draft_version || {}).name || p.slug)}</option>`).join('');
     return `<section><h1>${title}</h1>${isStaff ? `<p class="muted small">${isNetwork ? '<a href="/dashboard">Your own plans</a>' : '<a href="/dashboard?as=network">Network plans (staff)</a>'}</p>` : ''}${pageLink}${notice(query)}</section>
 ${isNetwork ? '' : `<section class="card"><h2>Profile</h2><form method="post" action="${base}/profile">${csrf(token)}
-<label>Display name <input name="display_name" maxlength="80" value="${esc(creator.display_name || '')}"></label>
+<p>Your username is managed in <a href="https://openvibe.network/account/username">OpenVibe account settings</a>.</p>
 <label>About your memberships <textarea name="bio" maxlength="2000" rows="3">${esc(creator.bio || '')}</textarea></label>
 <label class="check"><input type="checkbox" name="show_member_count" value="1"${creator.show_member_count ? ' checked' : ''}> Show how many members you have on your card and widget</label>
 <button type="submit">Save</button></form></section>

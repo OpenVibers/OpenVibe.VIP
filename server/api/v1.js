@@ -58,7 +58,7 @@ function v1Router({ domain, apiAuth, limits, assertionFor }) {
         if (ref && typeof ref === 'object') return await creators.bySubject(userSubject(ref, 'creator'));
         const s = String(ref || '');
         if (isUserSubject(s)) return await creators.bySubject(s);
-        return await creators.byUsername(s);
+        return await creators.byUsername(s, { aliases: false });
     }
 
     /**
@@ -82,7 +82,7 @@ function v1Router({ domain, apiAuth, limits, assertionFor }) {
             if (!isStaff(p)) fail(403, 'vip.not_yours', 'you can only manage your own plans');
             return await creators.ensure({ subject: userSubject(ref, 'creator'), origin: 'staff' });
         }
-        return await creators.ensure({ subject: p.subject, username: p.username, displayName: p.name, origin: 'self' });
+        return await creators.ensure({ subject: p.subject, origin: 'self' });
     }
 
     /** May the principal manage things owned by creator row `c`? */
@@ -128,7 +128,9 @@ function v1Router({ domain, apiAuth, limits, assertionFor }) {
 
     /** The public membership card (server/domain/cards.js): what /embed/:username/card.json serves. */
     r.get('/creators/:ref/card', wrap(async (req, res) => {
-        const card = await domain.cards.card(await findCreator(req.params.ref));
+        let creator = await findCreator(req.params.ref);
+        if (creator?.subject && isUserSubject(req.params.ref)) creator = await creators.person(creator.subject);
+        const card = await domain.cards.card(creator);
         if (!card) fail(404, 'vip.creator_not_found', 'no public membership card for this creator');
         res.json({ card });
     }));

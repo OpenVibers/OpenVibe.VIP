@@ -21,7 +21,6 @@
  */
 const crypto = require('crypto');
 const express = require('express');
-const cache = require('openvibe-shared/cache-policy');
 const { esc } = require('../util');
 
 const USERNAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$/;
@@ -96,8 +95,8 @@ function createEmbedRoutes({ domain, config }) {
         try {
             const found = await lookup(req.params.username);
             common(res).set({ 'Access-Control-Allow-Origin': '*', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" });
-            if (!found) return res.status(404).set('Cache-Control', 'public, max-age=60').json({ code: 'vip.creator_not_found', detail: 'no public membership card for this name' });
-            return res.set('Cache-Control', 'public, max-age=60').json(found.card);
+            if (!found) return res.status(404).set('Cache-Control', 'no-store').json({ code: 'vip.creator_not_found', detail: 'no public membership card for this name' });
+            return res.set('Cache-Control', 'no-store').json(found.card);
         } catch (e) { return next(e); }
     });
 
@@ -105,8 +104,8 @@ function createEmbedRoutes({ domain, config }) {
         try {
             const found = await lookup(req.params.username);
             common(res).set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' });
-            if (!found) return res.status(404).set('Cache-Control', 'public, max-age=60').type('text/plain').send('No member badge for this name.\n');
-            return res.status(200).set('Cache-Control', 'public, max-age=300').type('image/svg+xml; charset=utf-8')
+            if (!found) return res.status(404).set('Cache-Control', 'no-store').type('text/plain').send('No member badge for this name.\n');
+            return res.status(200).set('Cache-Control', 'no-store').type('image/svg+xml; charset=utf-8')
                 .send(badgeSvg({ label: found.card.badge.label, name: found.card.creator.display_name }));
         } catch (e) { return next(e); }
     });
@@ -121,10 +120,10 @@ function createEmbedRoutes({ domain, config }) {
             });
             res.removeHeader('X-Frame-Options');
             if (!found) {
-                return res.status(404).set('Cache-Control', cache.htmlHeaders({ maxAge: 60 })).type('html')
+                return res.status(404).set('Cache-Control', 'no-store').type('html')
                     .send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>OpenVibe.VIP</title><style>${STYLES[theme]}</style></head><body><main class="w"><p class="k">OpenVibe.VIP</p><p class="n">No memberships to show.</p></main></body></html>\n`);
             }
-            return res.status(200).set('Cache-Control', cache.htmlHeaders({ maxAge: 60 })).type('html').send(widgetHtml({ card: found.card, theme }));
+            return res.status(200).set('Cache-Control', 'no-store').type('html').send(widgetHtml({ card: found.card, theme }));
         } catch (e) { return next(e); }
     });
 

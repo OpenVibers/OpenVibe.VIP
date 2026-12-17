@@ -178,12 +178,45 @@ const { test, run } = harness('api');
         assert.match(hist.text, /v1/);
         assert.match(hist.text, /v2/);
         assert.strictEqual((await t.page('/LENA')).location, '/@lena');
-        assert.deepStrictEqual([(await t.page('/lena?from=old')).status, (await t.page('/lena?from=old')).location], [301, '/@lena?from=old']);
-        assert.strictEqual((await t.page('/lena?from=old')).cacheControl, 'public, max-age=86400', 'a name\'s 301 lives a day in a browser, not for good (11-14)');
+        assert.deepStrictEqual([(await t.page('/lena?from=old')).status, (await t.page('/lena?from=old')).location], [302, '/@lena?from=old']);
+        assert.strictEqual((await t.page('/lena?from=old')).cacheControl, 'no-store', 'aliases must not outlive reassignment');
         assert.strictEqual((await t.page('/nobody-here')).status, 404);
         const sm = await t.page('/sitemap.xml');
         assert.match(sm.text, /http:\/\/vip\.test\/@lena/);
         assert.match(sm.text, /<loc>http:\/\/vip\.test\/updates<\/loc>/, 'the update log (12-15)');
+    });
+
+    test('a rename moves membership presentation but not checkout, paid terms or the old creator', async () => {
+        const supporter = t.network.newUser('penny');
+        t.billing.state.credit.set(supporter.subject, 1000);
+        const stable = `/u/${creator.subject}`;
+        const before = await t.page('/@lena', { user: supporter });
+        assert.ok(before.text.includes(`action="${stable}/join"`));
+        const token = t.csrf(before.text);
+        try {
+            creator.username = 'newlena'; creator.display_name = 'NewLena';
+            t.network.aliases.set('lena', creator.subject);
+            const alias = await t.page('/@Lena?from=old');
+            assert.deepStrictEqual([alias.status, alias.location, alias.cacheControl], [302, '/@newlena?from=old', 'no-store']);
+            assert.strictEqual((await t.page(stable)).location, '/@newlena');
+            assert.match((await t.page('/@newlena')).text, /Front row/);
+            t.network.aliases.delete('lena');
+            assert.strictEqual((await t.page('/@lena')).status, 404, 'release stops the alias without a VIP cache delay');
+            const other = t.network.newUser('lena');
+            try {
+                const input = { user: supporter, method: 'POST', form: { _csrf: token, plan_id: plan.id, provider: 'credit' } };
+                const refused = await t.page('/@lena/join', input);
+                assert.match(refused.location, /error=/);
+                assert.strictEqual(t.billing.state.credit.get(supporter.subject), 1000);
+                const ok = await t.page(`${stable}/join`, input);
+                assert.match(ok.location, /^\/me\?ok=/, 'a previously opened form still joins the intended plan');
+                assert.match((await t.page('/me', { user: supporter })).text, /Front row/);
+                assert.match((await t.page(`/u/${other.subject}`)).text, /not found/i);
+            } finally { other.username = 'unusedlena'; other.display_name = 'UnusedLena'; }
+        } finally {
+            t.network.aliases.delete('lena');
+            creator.username = 'lena'; creator.display_name = 'Lena';
+        }
     });
 
     test('the head comes from openvibe-shared/shell and keeps every tag and script of the site', async () => {

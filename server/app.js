@@ -45,7 +45,7 @@ const VERSION = require('../package.json').version;
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 // Names the site's own routes use; an old /<name> link for one of these is never a creator page.
-const RESERVED_CREATOR = new Set(['me', 'dashboard', 'auth', 'api', 'internal', 'css', 'js', 'terms', 'privacy', 'dmca', 'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt', 'release.json', 'metrics', 'favicon.ico', 'embed']);
+const RESERVED_CREATOR = new Set(['u', 'me', 'dashboard', 'auth', 'api', 'internal', 'css', 'js', 'terms', 'privacy', 'dmca', 'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt', 'release.json', 'metrics', 'favicon.ico', 'embed']);
 
 async function createApp(opts = {}) {
     const config = opts.config || loadConfig();
@@ -66,7 +66,8 @@ async function createApp(opts = {}) {
     });
     // OpenVibe.Media (the image on a members-only post). Tests inject a stand-in through opts.media.
     const media = opts.media || createMediaClient({ config, fetchImpl });
-    const domain = createDomain({ db, config, outbox, billing, now, log, indexnow, media });
+    const directory = opts.directory || require('./directory-identity').createDirectoryIdentity(config, { fetchImpl });
+    const domain = createDomain({ db, config, outbox, billing, now, log, indexnow, media, directory });
     const apiAuth = createApiAuth({ config, keys, userAuth });
     const release = require('openvibe-shared/release').createRelease({ service: 'vip', root: path.join(__dirname, '..') });
     setRelease(release.release);
@@ -175,8 +176,8 @@ async function createApp(opts = {}) {
         try { c = await domain.creators.byUsername(m[1]); } catch { return next(); }
         if (!c || c.status !== 'active') return next();
         const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
-        res.set('Cache-Control', 'public, max-age=86400');   // a name's 301 lives a day in a browser, not for good (11-14)
-        return res.redirect(301, `/@${encodeURIComponent(c.username)}${m[2] || ''}${m[3] || ''}${q}`);
+        res.set('Cache-Control', 'no-store');
+        return res.redirect(302, `/@${encodeURIComponent(c.username)}${m[2] || ''}${m[3] || ''}${q}`);
     });
     // The agent layer (openvibe-shared/agent-layer): /.well-known/agent.json and the Markdown twins of the
     // public pages (server/agent-pages.js). The pages keep their own routes — a signed-in viewer's member

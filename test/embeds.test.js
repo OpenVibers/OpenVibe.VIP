@@ -40,7 +40,7 @@ const { test, run } = harness('embeds');
         assert.strictEqual(r.status, 200, r.text);
         assert.strictEqual(r.headers.get('access-control-allow-origin'), '*');
         assert.strictEqual(r.headers.get('access-control-allow-credentials'), null);
-        assert.match(r.headers.get('cache-control'), /^public/);
+        assert.strictEqual(r.headers.get('cache-control'), 'no-store');
         assert.strictEqual(r.headers.get('set-cookie'), null);
         const card = JSON.parse(r.text);
         assert.deepStrictEqual(card.creator, { username: 'lena', display_name: 'Lena', url: 'http://vip.test/@lena' });
@@ -84,13 +84,13 @@ const { test, run } = harness('embeds');
         assert.match(r.text, /★ Supporter/);
         assert.match(r.text, />Lena</);
         assert.ok(!/<script|\son\w+=|href=/i.test(r.text), 'no script, handler or link');
-        // A display name with markup is text in the SVG.
+        // Updating profile preferences cannot write a separate display name.
         const evil = (await t.page('/dashboard', { user: lena })).text;
         const csrf = t.csrf(evil);
         await t.page('/dashboard/profile', { user: lena, method: 'POST', form: { _csrf: csrf, display_name: '<script>alert(1)</script> & "x"', bio: '', show_member_count: '1' } });
         const e = await get('/embed/lena/badge.svg');
         assert.ok(!e.text.includes('<script'), e.text);
-        assert.match(e.text, /&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; &quot;x&quot;|&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; &quot;…/);
+        assert.match(e.text, />Lena</);
         await t.page('/dashboard/profile', { user: lena, method: 'POST', form: { _csrf: csrf, display_name: 'Lena', bio: '', show_member_count: '1' } });
     });
 

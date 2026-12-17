@@ -31,6 +31,8 @@ async function startNetwork() {
     const publicPem = publicKey.export({ type: 'spki', format: 'pem' });
     const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
     const grants = [];
+    const users = new Map();
+    const aliases = new Map();
     // The sign-in codes Network issued (openvibe-sdk/sso exchanges one with the PKCE verifier): code → tokens.
     const codes = new Map();
     let issuer = 'http://network.test';
@@ -46,11 +48,25 @@ async function startNetwork() {
     }
     function newUser(username, { role = 'user' } = {}) {
         const subject = ids.newId('user');
-        return { subject, username, display_name: username[0].toUpperCase() + username.slice(1), role };
+        const user = { subject, username, display_name: username[0].toUpperCase() + username.slice(1), role };
+        users.set(subject, user);
+        return user;
     }
 
     const server = http.createServer(async (req, res) => {
         const raw = await readBody(req);
+        if (req.url.startsWith('/api/v1/users/names/')) {
+            const name = decodeURIComponent(req.url.split('/').pop()).toLowerCase();
+            const u = [...users.values()].find(u => u.username.toLowerCase() === name) || users.get(aliases.get(name));
+            return u ? send(res, 200, { subject_id: u.subject, current: u.username.toLowerCase(), display_name: u.display_name, renamed: name !== u.username.toLowerCase() }) : send(res, 404, { code: 'not_found' });
+        }
+        if (req.url === '/internal/identity/resolve-batch' && req.method === 'POST') {
+            const results = Object.fromEntries((JSON.parse(raw).subject_ids || []).map(s => {
+                const u = users.get(s);
+                return [s, u ? { subject: { type: 'user', id: s }, username: u.username.toLowerCase(), display_name: u.display_name } : null];
+            }));
+            return send(res, 200, { results });
+        }
         if (req.url === '/api/.well-known/jwks') return send(res, 200, { public_key: publicPem, algorithm: 'RS256' });
         if (req.url === '/oauth/token' && req.method === 'POST') {
             // The Network takes the token grant as JSON (openvibe-sdk/sso) or as a form (the service clients).
@@ -98,7 +114,7 @@ async function startNetwork() {
         codes.set(code, { access_token: access_token || signUser({ subject: 'usr_test', username: 'someone' }), refresh_token });
         return code;
     }
-    return { url, publicPem, signService, signUser, newUser, grants, issueCode, close: () => new Promise((r) => server.close(r)) };
+    return { url, publicPem, signService, signUser, newUser, grants, issueCode, aliases, close: () => new Promise((r) => server.close(r)) };
 }
 
 /**
