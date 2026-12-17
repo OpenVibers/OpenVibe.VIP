@@ -6,4 +6,6 @@ const pages = fs.readFileSync(path.join(__dirname, '..', 'server/web/pages.js'),
 assert.ok(pages.includes('Back creators with a membership on every OpenVibe site. Creators can offer one for their channel; developers can check one from their app.'));
 assert.ok(!pages.includes('Back the creators you watch with a monthly membership'));
 assert.ok(!pages.includes('A monthly plan from one creator'));
+assert.ok(pages.includes('function planSummary') && pages.includes('renewed every ${days} days'), 'plan summary uses the real interval');
+assert.ok(pages.includes('every ${esc((sub && sub.period_days) || 31)} days'), 'price line and summary share the interval');
 console.log('vip ui-notes-targets: pass');
