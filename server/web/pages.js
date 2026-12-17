@@ -148,7 +148,7 @@ function home({ creators, live = [], networkUrl = 'https://openvibe.network' }) 
             { title: 'Keep the terms you joined under', text: 'Plans are versioned: the version you joined stays yours while your membership lasts, and every version stays public in the terms history.' },
         ],
     }) + '</details></section>'
-    + '<section class="sc-sec" id="for-creators" aria-labelledby="offer-h"><details class="vip-fold"><summary><h2 id="offer-h">Offer a membership</h2><span>your plan, and selling one to your software</span></summary>'
+    + '<section class="sc-sec" id="for-creators" aria-labelledby="offer-h"><details class="vip-fold"><summary><h2 id="offer-h">Offer a membership</h2><span>creator plans, and subscriptions sold in your software</span></summary>'
     + showcase.steps({
         lede: 'Streaming on OpenVibe.Live already? Your channel subscription is your plan here, ready to describe and price.',
         items: [
