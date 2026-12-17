@@ -42,7 +42,8 @@ function priceLine(rates, cents) {
     const sub = rates && rates.subscription;
     const price = cents != null ? cents : sub && sub.price_cents;
     if (!price) return '<p class="price muted">OpenVibe.Billing charges the price; it is shown at checkout.</p>';
-    return `<p class="price"><b>${money(price)}</b> every ${esc((sub && sub.period_days) || 31)} days, charged and renewed by OpenVibe.Billing.</p>`;
+    const days = sub && Number(sub.period_days) > 0 ? Number(sub.period_days) : null;
+    return `<p class="price"><b>${money(price)}</b>${days ? ` every ${esc(days)} days` : ''}, charged and renewed by OpenVibe.Billing.</p>`;
 }
 
 function perkList(perks) {

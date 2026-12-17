@@ -7,5 +7,5 @@ assert.ok(pages.includes('Back creators with a membership on every OpenVibe site
 assert.ok(!pages.includes('Back the creators you watch with a monthly membership'));
 assert.ok(!pages.includes('A monthly plan from one creator'));
 assert.ok(pages.includes('function planSummary') && pages.includes('renewed every ${days} days'), 'plan summary uses the real interval');
-assert.ok(pages.includes('every ${esc((sub && sub.period_days) || 31)} days'), 'price line and summary share the interval');
+assert.ok(pages.includes('const days = sub && Number(sub.period_days) > 0 ? Number(sub.period_days) : null'), 'price line shows no cadence without a Billing quote');
 console.log('vip ui-notes-targets: pass');
