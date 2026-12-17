@@ -202,7 +202,7 @@ async function createApp(opts = {}) {
     });
     app.use((req, res, next) => {
         const twin = req.path.endsWith('.md') || (req.query && req.query.format === 'markdown') || String(req.headers.accept || '').includes('text/markdown');
-        if (req.path !== '/.well-known/agent.json' && !twin) return next();
+        if (!['/.well-known/agent.json', '/.well-known/mcp.json', '/.well-known/mcp'].includes(req.path) && !twin) return next();
         return agentLayer(req, res, next);
     });
     app.use(webRoutes);
