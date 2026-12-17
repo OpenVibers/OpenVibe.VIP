@@ -33,7 +33,9 @@ async function startNetwork() {
     const grants = [];
     const users = new Map();
     const aliases = new Map();
-    const identity = { users, aliases, reused: new Set(), calls: [], down: false, legacy: null, project: null };
+    // legacyGate is opt-in. Tests that set it model the public contract of Network's resolver,
+    // not the registry write paths or the production evidence behind a continuity marker.
+    const identity = { users, aliases, reused: new Set(), calls: [], down: false, legacy: null, project: null, legacyGate: null };
     // The sign-in codes Network issued (openvibe-sdk/sso exchanges one with the PKCE verifier): code → tokens.
     const codes = new Map();
     let issuer = 'http://network.test';
@@ -64,7 +66,11 @@ async function startNetwork() {
             if (req.url.startsWith('/internal/identity/resolve?legacy_username=') && req.method === 'GET') {
                 const name = new URL(req.url, issuer).searchParams.get('legacy_username').toLowerCase();
                 const u = [...users.values()].find(u => u.username.toLowerCase() === name) || users.get(aliases.get(name));
-                if (!u || u.deleted || u.banned || identity.reused.has(name)) return send(res, 404, {});
+                const gate = identity.legacyGate;
+                if (!u || u.deleted || u.banned || identity.reused.has(name) ||
+                    (gate && (!gate.continuous.has(name) || (gate.renamesEnabled && !gate.reconciled)))) {
+                    return send(res, 404, { code: 'identity.subject_not_found', detail: 'no subject for that id' });
+                }
                 const data = { network_id: u.networkId, subject_id: u.subject, current: u.username.toLowerCase(), renamed: name !== u.username.toLowerCase(), legacy_link: true };
                 return send(res, 200, identity.legacy ? identity.legacy(data) : data);
             }
