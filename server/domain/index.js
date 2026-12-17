@@ -14,7 +14,7 @@ const { createPrices } = require('./prices');
 const { createPosts } = require('./posts');
 
 function createDomain({ db, config, outbox, billing, now = () => Date.now(), log = console, indexnow = null, media = null, directory = null }) {
-    const creators = createCreators({ db, now, directory });
+    const creators = createCreators({ db, now, directory, legacyProfileStrict: config.network.legacyProfileStrict });
     const perks = createPerks({ db, now });
     const plans = createPlans({ db, now, outbox, creators, perks, baseUrl: config.baseUrl, indexnow });
     const memberships = createMemberships({ db, now, creators, plans });

@@ -38,7 +38,7 @@ const LLMS_DETAILS = 'A creator page lists the plans and perks a creator offers 
 // most once an hour (the browser keeps it the same 3600 s).
 const LLMS_FULL_TTL_MS = 3600 * 1000;
 
-function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
+function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegacyCreator }) {
     const router = express.Router();
     const { creators, plans, perks, memberships, entitlements, policies, checkout, billing, prices } = domain;
     const forms = createForms({ secret: config.formSecret, now: domain.now });
@@ -438,9 +438,14 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow }) {
     router.get(['/u/:subject', '/@:username'], async (req, res, next) => {
         try {
             res.set('Cache-Control', 'no-store');
-            const c = await readCreator(req.params);
+            const username = req.params.username;
+            const found = req.method === 'GET' && username && !RESERVED.has(username.toLowerCase())
+                ? await creators.legacyPublicPage(username)
+                : { creator: await readCreator(req.params) };
+            const c = found.creator;
             if (!c) return notFound(req, res);
-            if (req.params.username && c.username !== req.params.username) return canonicalRedirect(req, res, c);
+            if (found.local) return await serveLegacyCreator(res, c);
+            if (username && c.username !== username) return canonicalRedirect(req, res, c);
             const list = await prices.withPrices(c.subject, (await Promise.all((await plans.list({ creatorId: c.id })).map(async (p) => await plans.present(p)))));
             const isOwner = !!(req.viewer && req.viewer.subject === c.subject);
             const member = req.viewer && !isOwner ? await entitlements.check(req.viewer.subject, c.subject, { mode: 'auto' }) : null;

@@ -249,7 +249,7 @@ ${mine}</section>${mod}`;
 }
 
 /** The creator's public plan page. */
-function creatorPage({ creator, plans, viewer, member, rates, providers, token, query, isOwner, posts = [] }) {
+function creatorPage({ creator, plans, viewer, member, rates, providers, token, query, isOwner, posts = [], readOnly = false }) {
     const name = creator.display_name || creator.username;
     const status = member && member.status === 'active'
         ? `<div class="card member-box"><p><b>You are a member.</b> ${member.cancel_at_period_end ? `Your membership ends on ${fmtDate(member.expires_at)}.` : `Paid through ${fmtDate(member.expires_at)}.`}</p>
@@ -259,7 +259,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
             : '';
     const planCards = plans.length ? plans.map((p) => {
         const v = p.current_version;
-        const join = !p.purchasable
+        const join = readOnly ? '' : !p.purchasable
             ? `<p class="muted">${p.billing_kind && p.status === 'published' ? 'This plan has no price yet, so it cannot be joined.' : 'This plan is not sold through Billing yet.'}</p>`
             : isOwner ? '<p class="muted">The plan you offer your members (you are not subscribed to it).</p>'
                 : member && member.status === 'active' ? ''
@@ -274,15 +274,15 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
 <h2>${esc(v.name)}${plans.filter((x) => x.billing_kind).length > 1 && p.tier ? ` <span class="pill">Tier ${esc(p.tier)}</span>` : ''}</h2>
 ${v.description ? `<p>${esc(v.description)}</p>` : ''}
 ${benefitsAndPerks(v)}
-${p.purchasable ? priceLine(rates, p.price_cents) : ''}
+${!readOnly && p.purchasable ? priceLine(rates, p.price_cents) : ''}
 ${join}
-<p class="muted small">Version ${esc(v.version)} · published ${fmtDate(v.published_at)} · <a href="${creatorPath(creator)}/plans/${encodeURIComponent(p.slug)}">terms history</a></p>
+<p class="muted small">Version ${esc(v.version)} · published ${fmtDate(v.published_at)}${readOnly ? '' : ` · <a href="${creatorPath(creator)}/plans/${encodeURIComponent(p.slug)}">terms history</a>`}</p>
 </article>`;
     }).join('') : kit.empty({ icon: 'members', title: 'No plan is published yet', text: 'This creator has not published a membership yet.', action: { href: '/', label: 'Find another creator', icon: 'search' } });
     return `<section class="creator-head"><p class="eyebrow">Membership</p><h1>${esc(name)}</h1><p class="muted">@${esc(creator.username)}</p>
 ${creator.bio ? `<p>${esc(creator.bio)}</p>` : ''}</section>
 ${notice(query)}
-${status}
+${readOnly ? '<p class="notice" role="status">Joining is temporarily unavailable while OpenVibe.Network checks are offline.</p>' : status}
 <section class="plans">${planCards}</section>
 ${postsSection(posts)}`;
 }

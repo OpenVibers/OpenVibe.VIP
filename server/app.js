@@ -163,6 +163,7 @@ async function createApp(opts = {}) {
         },
     }));
     const liveNow = opts.liveNow || require('./live-now').createLiveNow({ config, fetchImpl, log });
+    const agentPages = require('./agent-pages').createAgentPages({ domain, config, layout, liveNow });
     // Bare historical links and all handle-addressed Markdown twins move directly to the
     // subject before the agent layer can publish a mutable canonical URL or cache the answer.
     app.use(async (req, res, next) => {
@@ -176,7 +177,14 @@ async function createApp(opts = {}) {
         if (!isHandle(name) || RESERVED.has(name.toLowerCase())) return next();
         res.set('Cache-Control', 'no-store');
         try {
-            const path = creatorPath(await domain.creators.byUsername(name));
+            const found = req.method === 'GET' && !m[3]
+                ? await domain.creators.legacyPublicPage(name)
+                : { creator: await domain.creators.byUsername(name) };
+            if (found.local) {
+                const markdown = Boolean(m[4] || req.query.format === 'markdown' || req.accepts(['html', 'text/markdown']) === 'text/markdown');
+                return await agentPages.serveLegacyCreator(res, found.creator, { markdown });
+            }
+            const path = creatorPath(found.creator);
             if (!path) return res.sendStatus(404);
             const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
             return res.redirect(302, `${path}${m[3] || ''}${m[4] || ''}${q}`);
@@ -186,11 +194,11 @@ async function createApp(opts = {}) {
     // public pages (server/agent-pages.js). The pages keep their own routes — a signed-in viewer's member
     // state, join form and anti-forgery token are theirs — so only the manifest and twin requests reach
     // this mount; the pages advertise the twin themselves (web/layout.js and web/routes.js).
-    const webRoutes = createWebRoutes({ domain, config, layout, userAuth, liveNow });
+    const webRoutes = createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegacyCreator: agentPages.serveLegacyCreator });
     const agentLayer = express();
     require('openvibe-shared/agent-layer').mount(agentLayer, {
         descriptor: require('./agent-descriptor'),
-        render: require('./agent-pages').createAgentPages({ domain, config, layout, liveNow }).renderPublicPage,
+        render: agentPages.renderPublicPage,
     });
     app.use((req, res, next) => {
         const twin = req.path.endsWith('.md') || (req.query && req.query.format === 'markdown') || String(req.headers.accept || '').includes('text/markdown');

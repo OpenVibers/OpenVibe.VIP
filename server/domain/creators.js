@@ -7,7 +7,9 @@
  */
 const { fail, prefixedId, iso, text, isUserSubject } = require('../util');
 
-function createCreators({ db, now, directory }) {
+const { isHandle } = require('../creator-links');
+
+function createCreators({ db, now, directory, legacyProfileStrict }) {
     const byId = async (id) => await db.prepare('SELECT * FROM vip_creators WHERE id = ?').get(id) || null;
     const bySubject = async (s) => await db.prepare('SELECT * FROM vip_creators WHERE subject = ?').get(s) || null;
     const network = async () => await byId('network');
@@ -18,6 +20,23 @@ function createCreators({ db, now, directory }) {
         const identity = await directory.byName(name, options);
         return identity ? projection(await bySubject(identity.subject), identity) : null;
     }
+    /** Only the legacy public profile GET can use this pre-reuse display; never an identity input. */
+    async function legacyPublicPage(name) {
+        if (!directory?.legacyName || legacyProfileStrict) return { creator: await byUsername(name), local: false };
+        const result = await directory.legacyName(name);
+        if (result.status === 'ok') return { creator: projection(await bySubject(result.person.subject), result.person), local: false };
+        if (result.status !== 'unavailable' || !isHandle(name)) return { creator: null, local: false };
+        // username_lc can be NULL on rows seeded from a real subject in newer releases. Do not
+        // choose between conflicting cached names, and do not resolve or update a subject here.
+        const rows = await db.prepare(`SELECT * FROM vip_creators
+            WHERE kind = 'creator' AND status = 'active' AND lower(username) = ? LIMIT 2`).all(name.toLowerCase());
+        const [row] = rows;
+        if (rows.length !== 1 || (result.subject && result.subject !== row.subject)) {
+            return { creator: null, local: false };
+        }
+        return { creator: row, local: true };
+    }
+
     async function person(subject) {
         if (!isUserSubject(subject) || !directory) return null;
         const row = await bySubject(subject);
@@ -71,7 +90,7 @@ function createCreators({ db, now, directory }) {
         };
     }
 
-    return { byId, bySubject, byUsername, person, project, network, ensure, update, listPublic, present };
+    return { byId, bySubject, byUsername, legacyPublicPage, person, project, network, ensure, update, listPublic, present };
 }
 
 module.exports = { createCreators };

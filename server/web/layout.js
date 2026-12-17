@@ -51,16 +51,16 @@ function createLayout({ config, release }) {
      */
     function page(o) {
         const description = (o.description || DEFAULT_DESCRIPTION).replace(/\s+/g, ' ').trim().slice(0, 300);
-        const canonical = abs(o.canonicalPath || '/');
+        const canonical = o.readOnly ? null : abs(o.canonicalPath || '/');
         const nav = {
             service: 'vip', apiBase: NETWORK_URL,
             links: NAV_LINKS.map((l) => ({ ...l, active: o.active === l.label.toLowerCase() })),
-            history: { type: 'page', title: o.title || SITE_NAME },
-            silentLogin: `${config.baseUrl}/auth/login?silent=1&next={url}`,
-            sessionUrl: '/auth/me',
-            loginUrl: '/auth/login?next={path}',           // filled from the current page (boost moves between pages)
-            logoutUrl: '/auth/logout?next={path}',   // Sign out in the shared navbar ends this site's session too
-            notificationsRealtime: true,   // the bell hears new notifications over OpenVibe.Events (Shared 1.22.0)
+            history: o.readOnly ? null : { type: 'page', title: o.title || SITE_NAME },
+            silentLogin: o.readOnly ? null : `${config.baseUrl}/auth/login?silent=1&next={url}`,
+            sessionUrl: o.readOnly ? null : '/auth/me',
+            loginUrl: o.readOnly ? '/auth/login?next=%2F' : '/auth/login?next={path}',
+            logoutUrl: o.readOnly ? '/auth/logout?next=%2F' : '/auth/logout?next={path}',
+            notificationsRealtime: !o.readOnly,   // the bell hears new notifications over OpenVibe.Events (Shared 1.22.0)
         };
         const footer = { service: 'vip', variant: 'auto', path: o.canonicalPath, mount: '#ov-footer', brandName: SITE_NAME, updates: '/updates' };   // full on the front page only (Shared 4.19)
         const robots = o.robots || 'index,follow';
@@ -69,7 +69,7 @@ function createLayout({ config, release }) {
         const agentHead = o.canonicalPath && !String(robots).includes('noindex')
             ? require('openvibe-shared/agent-layer').linkHeaderTags(canonical, `${String(config.baseUrl).replace(/\/+$/, '')}/llms.txt`).head
             : '';
-        const who = o.viewer
+        const who = o.readOnly ? '' : o.viewer
             ? `<span class="who">Signed in as <b>${esc(o.viewer.name || o.viewer.username || 'you')}</b> · <a href="/auth/logout?next=/">Sign out</a></span>`
             : `<a class="who" href="/auth/login?next=${encodeURIComponent(o.canonicalPath || '/')}">Sign in</a>`;
         // shell.page writes the document, the SEO head (+ the WebPage JSON-LD and ai-summary from the

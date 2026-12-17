@@ -35,7 +35,7 @@ async function startNetwork() {
     const aliases = new Map();
     // legacyGate is opt-in. Tests that set it model the public contract of Network's resolver,
     // not the registry write paths or the production evidence behind a continuity marker.
-    const identity = { users, aliases, reused: new Set(), calls: [], down: false, legacy: null, project: null, legacyGate: null };
+    const identity = { users, aliases, reused: new Set(), calls: [], down: false, legacy: null, project: null, legacyGate: null, faults: {} };
     // The sign-in codes Network issued (openvibe-sdk/sso exchanges one with the PKCE verifier): code → tokens.
     const codes = new Map();
     let issuer = 'http://network.test';
@@ -56,6 +56,21 @@ async function startNetwork() {
         return user;
     }
 
+    function failIdentity(res, key) {
+        const fault = identity.faults[key];
+        if (!fault) return false;
+        if (fault.hang) return true;
+        if (fault.disconnect) {
+            res.destroy();
+        } else if (fault.raw != null) {
+            res.writeHead(fault.status, { 'Content-Type': 'application/json' });
+            res.end(fault.raw);
+        } else {
+            send(res, fault.status, fault.body || {});
+        }
+        return true;
+    }
+
     const server = http.createServer(async (req, res) => {
         const raw = await readBody(req);
         if (req.url.startsWith('/internal/identity/')) {
@@ -64,6 +79,7 @@ async function startNetwork() {
             identity.calls.push(req.url);
             if (identity.down) return send(res, 503, {});
             if (req.url.startsWith('/internal/identity/resolve?legacy_username=') && req.method === 'GET') {
+                if (failIdentity(res, 'legacy')) return;
                 const name = new URL(req.url, issuer).searchParams.get('legacy_username').toLowerCase();
                 const u = [...users.values()].find(u => u.username.toLowerCase() === name) || users.get(aliases.get(name));
                 const gate = identity.legacyGate;
@@ -75,6 +91,7 @@ async function startNetwork() {
                 return send(res, 200, identity.legacy ? identity.legacy(data) : data);
             }
             if (req.url === '/internal/identity/resolve-batch' && req.method === 'POST') {
+                if (failIdentity(res, 'projection')) return;
                 const results = Object.fromEntries((JSON.parse(raw).subject_ids || []).map(s => {
                     const u = users.get(s);
                     if (!u) return [s, null];
@@ -87,6 +104,7 @@ async function startNetwork() {
         }
         if (req.url === '/api/.well-known/jwks') return send(res, 200, { public_key: publicPem, algorithm: 'RS256' });
         if (req.url === '/oauth/token' && req.method === 'POST') {
+            if (failIdentity(res, 'oauth')) return;
             // The Network takes the token grant as JSON (openvibe-sdk/sso) or as a form (the service clients).
             const body = raw.trim().startsWith('{') ? JSON.parse(raw) : Object.fromEntries(new URLSearchParams(raw));
             grants.push(body);

@@ -28,6 +28,9 @@ function createPosts({ db, now, creators, plans, memberships, entitlements }) {
         return await db.prepare('SELECT * FROM vip_member_posts WHERE creator_id = ? AND status IN (' + marks +
             ') ORDER BY published_at DESC, created_at DESC').all(creatorId, ...st);
     };
+    // A degraded public creator page only needs the public headlines, never post bodies.
+    const publicHeadlines = async (creatorId) => await db.prepare(`SELECT id, title, tiers, published_at FROM vip_member_posts
+        WHERE creator_id = ? AND status = 'published' ORDER BY published_at DESC, created_at DESC`).all(creatorId);
     const recent = async ({ limit = 50 } = {}) =>
         await db.prepare('SELECT * FROM vip_member_posts ORDER BY created_at DESC LIMIT ?').all(limit);
 
@@ -137,7 +140,7 @@ function createPosts({ db, now, creators, plans, memberships, entitlements }) {
         return await byId(id);
     }
 
-    return { byId, rows, recent, create, hide, unhide, present, access, memberTier, offeredTiers, tiersOf };
+    return { byId, rows, publicHeadlines, recent, create, hide, unhide, present, access, memberTier, offeredTiers, tiersOf };
 }
 
 module.exports = { createPosts };

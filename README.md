@@ -345,12 +345,26 @@ callbacks stay on that subject. External payment and service return URLs keep th
 
 Deploy Network's guarded `GET /internal/identity/resolve?legacy_username=…` first. VIP requests
 `identity.subject.resolve` and checks `legacy_link: true` plus the current subject projection.
-Historical `/name`, `/@name` and `/embed/name/…` reads work only for names Network can still
-bind unambiguously. Never substitute a public current-name lookup. An old server, reused name,
-expired or suppressed alias, missing account or outage gives no recipient. A legacy join also
-requires a current name and a matching plan. Live tiles require `creator_subject_id` from Live;
-a name alone cannot relate a stream to a plan. Rehearse with `node test/recipient-links.test.js`
-against the local fixtures; no real payment or network credentials are needed.
+Historical `/name`, `/@name` and `/embed/name/…` use this guard. Never substitute a public
+current-name lookup. An old or malformed answer, reused name, expired or suppressed alias, and
+missing account give no recipient. A legacy join requires a current name and a matching plan.
+
+Before the first username reuse, an outage may leave a legacy public profile GET (including its
+Markdown twin) available as a non-cacheable, public-only page. This requires a timeout, transport
+error, 429 or server failure and exactly one case-folded active local creator with a published
+plan. No recipient link, checkout form, identity mapping or private member content is supplied,
+whether or not the stored subject is usable. An explicitly denied, absent or mismatched answer
+never activates it. Terms, subject URLs, embeds, APIs and writes do not fall back.
+
+Set `VIP_LEGACY_PROFILE_STRICT=1` on **every** VIP instance before enabling username reuse and
+verify it as part of the coordinated reuse gate, together with `TIPS_LEGACY_PROFILE_STRICT=1`.
+VIP also goes strict if `NETWORK_USERNAME_ENABLED=1` is injected in its process; do not rely on
+the Network flag propagating between services. Keep strict mode set through flag rollbacks and
+never roll back to a VIP release with an unguarded name lookup after reuse has been enabled.
+
+Live tiles require `creator_subject_id` from Live; a name alone cannot relate a stream to a plan.
+Rehearse with `npm test -- legacy-profile-outage legacy-route-coverage recipient-links`;
+the local Network and Billing fixtures use no production credentials.
 
 ## Card, badge and widget (`/embed`)
 

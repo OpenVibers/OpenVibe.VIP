@@ -5,6 +5,7 @@
 // (/me, /dashboard, auth, API) are never rendered here, and a creator page with no published plan is
 // noindex on the site, so it has no twin either.
 const pages = require('./web/pages');
+const { markdownTwin } = require('openvibe-shared/agent-layer');
 
 const { creatorPath } = require('./creator-links');
 
@@ -32,25 +33,41 @@ function createAgentPages({ domain, config, layout, liveNow }) {
         };
     }
 
-    async function creator(subject) {
-        const c = await creators.person(subject);
+    async function creatorPage(c, { readOnly = false } = {}) {
         if (!c || c.status !== 'active') return null;
-        const list = await prices.withPrices(c.subject, await Promise.all((await plans.list({ creatorId: c.id })).map(async (p) => await plans.present(p))));
+        const publicPlans = await Promise.all((await plans.list({ creatorId: c.id })).map(p => plans.present(p)));
+        const list = readOnly ? publicPlans : await prices.withPrices(c.subject, publicPlans);
         if (!list.length) return null;   // the site keeps a planless creator page noindex
         // The price line reads Billing's published charge; a Billing outage leaves the page's honest fallback.
         let chargeRates = null;
-        if (list.some((p) => p.purchasable)) { try { chargeRates = await billing.rates(); } catch { chargeRates = null; } }
-        const name = c.display_name || c.username;
+        if (!readOnly && list.some((p) => p.purchasable)) { try { chargeRates = await billing.rates(); } catch { chargeRates = null; } }
+        const creator = creators.present(c);
+        const name = creator.display_name || creator.username;
+        const canonicalPath = readOnly ? null : creatorPath(c);
+        const posts = readOnly ? (await domain.posts.publicHeadlines(c.id)).map(p => ({ ...p, tiers: domain.posts.tiersOf(p) })) : [];
         return {
+            canonical: canonicalPath ? layout.abs(canonicalPath) : null,
             html: layout.page({
-                title: `${name} memberships`, active: 'creator', canonicalPath: creatorPath(c), robots: 'index,follow',
+                title: `${name} memberships`, active: 'creator', canonicalPath, readOnly, robots: readOnly ? 'noindex,follow' : 'index,follow',
                 description: c.bio || `Membership plans from ${name} on OpenVibe.`, viewer: null,
                 body: pages.creatorPage({
-                    creator: creators.present(c), plans: list, viewer: null, member: null, rates: chargeRates,
-                    providers: config.billing.providers, token: '', query: {}, isOwner: false,
+                    creator, plans: list, viewer: null, member: null, rates: chargeRates,
+                    providers: config.billing.providers, token: '', query: {}, isOwner: false, readOnly, posts,
                 }),
             }),
         };
+    }
+
+    // Bypass the shared Markdown cache policy in this one degraded mode. Even a previously
+    // authorized reader sees only public content and no form until Network can verify the account.
+    async function serveLegacyCreator(res, c, { markdown = false } = {}) {
+        res.set('Cache-Control', 'no-store').set('X-Robots-Tag', 'noindex').vary('Accept');
+        const page = await creatorPage(c, { readOnly: true });
+        if (!page) return res.sendStatus(404);
+        // Shared's twin always prints an HTML counterpart. The degraded page intentionally has no recipient link.
+        const body = markdown ? markdownTwin(page).replace(/\nHTML: [^\n]*\n/, '') : page.html;
+        // Do not let a validator turn this no-store answer into an instruction to reuse a saved page.
+        return res.set('Content-Type', markdown ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8').status(200).end(body);
     }
 
     async function renderPublicPage(path) {
@@ -59,10 +76,10 @@ function createAgentPages({ domain, config, layout, liveNow }) {
         if (p === '/updates') return updates();
         const m = /^\/u\/(usr_[A-Z0-9]+)$/.exec(p);
         if (!m) return null;
-        return creator(decodeURIComponent(m[1]));
+        return creatorPage(await creators.person(decodeURIComponent(m[1])));
     }
 
-    return { renderPublicPage };
+    return { renderPublicPage, serveLegacyCreator };
 }
 
 module.exports = { createAgentPages };

@@ -12,6 +12,7 @@ require('dotenv').config();
 
 const int = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; };
 const bool = (v, d = false) => (v == null || v === '' ? d : ['1', 'true', 'yes', 'on'].includes(String(v).toLowerCase()));
+const strictFlag = v => v != null && !['', '0', 'false', 'no', 'off'].includes(String(v).trim().toLowerCase());
 const trim = (u) => String(u || '').replace(/\/+$/, '');
 const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -38,6 +39,8 @@ function loadConfig(env = process.env) {
             internalUrl: trim(env.OV_NETWORK_INTERNAL_URL || 'http://127.0.0.1:4000'),
             issuer: trim(env.OV_NETWORK_ISSUER || networkUrl),
             publicKey: env.OV_NETWORK_PUBLIC_KEY ? env.OV_NETWORK_PUBLIC_KEY.replace(/\\n/g, '\n') : null,
+            // Set and retain fleetwide before username reuse, including during rollback.
+            legacyProfileStrict: strictFlag(env.VIP_LEGACY_PROFILE_STRICT) || strictFlag(env.NETWORK_USERNAME_ENABLED),
         },
         audience: env.VIP_AUDIENCE || 'openvibe.vip',
         // VIP's own client (client `vip` in the Network): service tokens for Billing, Events and the
