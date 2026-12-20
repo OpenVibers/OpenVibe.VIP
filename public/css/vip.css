@@ -190,6 +190,11 @@ code { background: color-mix(in srgb, var(--text-primary, #fff) 6%, transparent)
 }
 
 
+.vip-glossary { list-style: none; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); margin: 16px 0; padding: 0; }
+.vip-glossary li { min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); }
+.vip-glossary a { display: block; margin-bottom: 4px; font-weight: 700; }
+.vip-glossary span { color: var(--text-secondary); font-size: .9rem; line-height: 1.45; }
+
 @media (pointer: coarse) {
   details.card > summary { position: relative; }
   details.card > summary::after { content: ''; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px; }

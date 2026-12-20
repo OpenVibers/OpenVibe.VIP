@@ -24,6 +24,7 @@ const { VipError, bool } = require('../util');
 const { viewerMiddleware } = require('./session');
 const { createForms } = require('./forms');
 const pages = require('./pages');
+const glossaryView = require('./glossary');
 
 const { creatorPath, RESERVED } = require('../creator-links');
 // The sitemap's lastmod: when this server booted — a real date, computed once, never per request.
@@ -38,7 +39,7 @@ const LLMS_DETAILS = 'A creator page lists the plans and perks a creator offers 
 // most once an hour (the browser keeps it the same 3600 s).
 const LLMS_FULL_TTL_MS = 3600 * 1000;
 
-function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegacyCreator }) {
+function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegacyCreator, glossary }) {
     const router = express.Router();
     const { creators, plans, perks, memberships, entitlements, policies, checkout, billing, prices } = domain;
     const forms = createForms({ secret: config.formSecret, now: domain.now });
@@ -127,7 +128,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
     })));
     router.get('/sitemap.xml', async (req, res) => {
         // 12-15 (the owner: "anything not offered to search engines is offered"): the update log is indexed and was in no sitemap.
-        const urls = [{ loc: `${config.baseUrl}/`, lastmod: BOOT_AT }, { loc: `${config.baseUrl}/updates`, lastmod: BOOT_AT }, ...(await creators.listPublic({ limit: 5000 })).map((c) => ({ loc: `${config.baseUrl}${creatorPath(c)}`, lastmod: BOOT_AT }))];
+        const urls = [{ loc: `${config.baseUrl}/`, lastmod: BOOT_AT }, { loc: `${config.baseUrl}/updates`, lastmod: BOOT_AT }, { loc: `${config.baseUrl}/glossary`, lastmod: BOOT_AT }, ...(await creators.listPublic({ limit: 5000 })).map((c) => ({ loc: `${config.baseUrl}${creatorPath(c)}`, lastmod: BOOT_AT }))];
         res.type('application/xml').send(seo.sitemapXml(urls));
     });
     // /llms.txt (llmstxt.org): a plain-markdown map of the site for language-model crawlers.
@@ -141,6 +142,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
         sections: [
             { title: 'Start here', links: [
                 { title: 'Creators with published plans', url: `${config.baseUrl}/`, note: 'every creator on OpenVibe.VIP, with their public plans' },
+                { title: 'Glossary', url: `${config.baseUrl}/glossary`, note: 'the OpenVibe terms whose official page lives on OpenVibe.VIP; JSON at /api/glossary' },
             ] },
         ],
         optional: [
@@ -190,6 +192,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
             summary: `${LLMS_SUMMARY} ${LLMS_DETAILS}`,
             sections: [
                 { title: 'Home', pages: [{ title: `${LLMS_NAME} home`, url: '/', text: `${LLMS_SUMMARY}\n\n${LLMS_DETAILS}\n\nThe home page lists every creator with a published plan.` }] },
+                { title: 'Site', pages: [{ title: 'OpenVibe.VIP glossary', url: '/glossary', text: glossaryView.DESCRIPTION }] },
                 { title: 'Creators', pages: creatorPages },
                 { title: 'Plans', pages: planPages },
             ],
@@ -206,6 +209,20 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
 
     // What shipped on OpenVibe.VIP: the shared update log every OpenVibe site has.
     router.get('/updates', (req, res) => send(res, 200, { viewer: req.viewer, canonicalPath: '/updates', title: 'What shipped on OpenVibe.VIP', body: frame.updatesBody({ service: 'vip', siteName: 'OpenVibe.VIP' }) + `<script src="${ovServe.url('shipped.js')}" defer></script>` }));
+
+    // The OpenVibe terms whose official page lives on OpenVibe.VIP (plan-link-graph-1218 piece 7).
+    router.get('/glossary', async (req, res, next) => {
+        try {
+            const g = await glossary.get();
+            const ttl = glossary.cacheTtlMs(g);
+            if (g.fallback || ttl <= 0) res.set('Cache-Control', cache.htmlHeaders({ private: true }));
+            send(res, 200, {
+                viewer: req.viewer, canonicalPath: '/glossary', title: 'Glossary', description: glossaryView.DESCRIPTION,
+                jsonLd: glossaryView.jsonLd({ terms: g.terms, baseUrl: config.baseUrl }),
+                body: glossaryView.glossary({ terms: g.terms, registryVersion: g.version }),
+            });
+        } catch (err) { next(err); }
+    });
     router.get('/', async (req, res) => {
         const list = (await creators.listPublic()).map(creators.present);
         const live = liveNow ? await liveNow.list() : [];

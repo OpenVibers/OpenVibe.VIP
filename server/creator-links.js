@@ -10,7 +10,7 @@ function creatorPath(creator) {
 }
 
 // A bare /name legacy URL must never shadow a site endpoint.
-const RESERVED = new Set(['u', 'me', 'dashboard', 'auth', 'api', 'internal', 'css', 'js', 'terms', 'privacy', 'dmca', 'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt', 'release.json', 'metrics', 'favicon.ico', 'embed', 'updates', 'index.md']);
+const RESERVED = new Set(['u', 'me', 'dashboard', 'auth', 'api', 'internal', 'css', 'js', 'terms', 'privacy', 'dmca', 'robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt', 'release.json', 'metrics', 'favicon.ico', 'embed', 'updates', 'glossary', 'glossary.md', 'index.md']);
 const isHandle = (name) => typeof name === 'string' && /^[a-zA-Z0-9_]{3,24}$/.test(name);
 
 // Only VIP destinations are ours to upgrade. The purchased plan (not any supplied name or

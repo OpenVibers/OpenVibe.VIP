@@ -33,6 +33,11 @@ function loadConfig(env = process.env) {
         db: { url: env.DATABASE_URL || '', directUrl: env.DATABASE_DIRECT_URL || '' },
         valkey: { url: env.VALKEY_URL || '', prefix: env.VALKEY_PREFIX || 'ov:vip:' },
 
+        // Term registry for /glossary (plan-link-graph-1218 piece 7): Network's public GET /api/v1/terms.
+        glossary: {
+            termsUrl: trim(env.VIP_TERMS_URL || `${trim(env.OV_NETWORK_INTERNAL_URL || 'http://127.0.0.1:4000')}/api/v1/terms`),
+            timeoutMs: Math.max(500, int(env.VIP_TERMS_TIMEOUT_MS, 4000)),
+        },
         // Identity: service tokens and user tokens are RS256 JWTs signed by OpenVibe.Network.
         network: {
             url: networkUrl,

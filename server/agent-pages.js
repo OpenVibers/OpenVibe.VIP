@@ -5,11 +5,12 @@
 // (/me, /dashboard, auth, API) are never rendered here, and a creator page with no published plan is
 // noindex on the site, so it has no twin either.
 const pages = require('./web/pages');
+const glossaryView = require('./web/glossary');
 const { markdownTwin } = require('openvibe-shared/agent-layer');
 
 const { creatorPath } = require('./creator-links');
 
-function createAgentPages({ domain, config, layout, liveNow }) {
+function createAgentPages({ domain, config, layout, liveNow, glossary }) {
     const { creators, plans, prices, billing } = domain;
 
     async function home() {
@@ -70,10 +71,22 @@ function createAgentPages({ domain, config, layout, liveNow }) {
         return res.set('Content-Type', markdown ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8').status(200).end(body);
     }
 
+    async function glossaryPage() {
+        const g = await glossary.get();
+        return {
+            html: layout.page({
+                canonicalPath: '/glossary', title: 'Glossary', description: glossaryView.DESCRIPTION, viewer: null,
+                jsonLd: glossaryView.jsonLd({ terms: g.terms, baseUrl: config.baseUrl }),
+                body: glossaryView.glossary({ terms: g.terms, registryVersion: g.version }),
+            }),
+        };
+    }
+
     async function renderPublicPage(path) {
         const p = String(path || '/').replace(/\/+$/, '') || '/';
         if (p === '/') return home();
         if (p === '/updates') return updates();
+        if (p === '/glossary') return glossaryPage();
         const m = /^\/u\/(usr_[A-Z0-9]+)$/.exec(p);
         if (!m) return null;
         return creatorPage(await creators.person(decodeURIComponent(m[1])));

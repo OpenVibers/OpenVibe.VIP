@@ -39,6 +39,7 @@ const { createWebRoutes } = require('./web/routes');
 const { createEmbedRoutes } = require('./web/embeds');
 const { createLayout, assetVersion, setRelease } = require('./web/layout');
 const { createVipReadiness } = require('./observability');
+const { createGlossary, createGlossaryApiRoutes } = require('./http/glossary');
 const pages = require('./web/pages');
 
 const VERSION = require('../package.json').version;
@@ -71,6 +72,15 @@ async function createApp(opts = {}) {
     const release = require('openvibe-shared/release').createRelease({ service: 'vip', root: path.join(__dirname, '..') });
     setRelease(release.release);
     const layout = createLayout({ config, release });
+    // /glossary and /api/glossary (plan-link-graph-1218 piece 7): terms whose official page lives on VIP,
+    // from Network's term registry. Created once per app, cached in process, inert when Network is unavailable.
+    const glossary = opts.glossary || createGlossary({
+        fetchImpl,
+        termsUrl: config.glossary.termsUrl,
+        timeoutMs: config.glossary.timeoutMs,
+        now,
+        log,
+    });
 
     const app = express();
     // GET /openapi.json (SEO-3): this service's public API as OpenAPI 3.1, generated from the contracts
@@ -145,6 +155,7 @@ async function createApp(opts = {}) {
     const limits = createActorLimits({ config, now: opts.limitsNow || now, registry: metrics.registry, log, valkey });
     // The person's own subject assertion on the money routes (ADR-003, the 2026-11-06 amendment; plan H1).
     const assertionFor = require('./subject-assertion').createSubjectAssertionMinter(config);
+    app.use(createGlossaryApiRoutes({ glossary }));
     app.use('/api/v1', express.json({ limit: '64kb' }), (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); }, apiAuth.middleware, v1Router({ domain, apiAuth, limits, assertionFor }));
     app.use('/auth', createSessionRoutes(config, userAuth, { fetchImpl, log }));
     { const legal = require('openvibe-shared/legal'); app.get(legal.PATHS, legal.handler({ id: 'vip', service: 'vip', host: 'openvibe.vip', name: 'OpenVibe.VIP', profile: 'ugc' })); }
@@ -163,7 +174,7 @@ async function createApp(opts = {}) {
         },
     }));
     const liveNow = opts.liveNow || require('./live-now').createLiveNow({ config, fetchImpl, log });
-    const agentPages = require('./agent-pages').createAgentPages({ domain, config, layout, liveNow });
+    const agentPages = require('./agent-pages').createAgentPages({ domain, config, layout, liveNow, glossary });
     // Bare historical links and all handle-addressed Markdown twins move directly to the
     // subject before the agent layer can publish a mutable canonical URL or cache the answer.
     app.use(async (req, res, next) => {
@@ -194,7 +205,7 @@ async function createApp(opts = {}) {
     // public pages (server/agent-pages.js). The pages keep their own routes — a signed-in viewer's member
     // state, join form and anti-forgery token are theirs — so only the manifest and twin requests reach
     // this mount; the pages advertise the twin themselves (web/layout.js and web/routes.js).
-    const webRoutes = createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegacyCreator: agentPages.serveLegacyCreator });
+    const webRoutes = createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegacyCreator: agentPages.serveLegacyCreator, glossary });
     const agentLayer = express();
     require('openvibe-shared/agent-layer').mount(agentLayer, {
         descriptor: require('./agent-descriptor'),
