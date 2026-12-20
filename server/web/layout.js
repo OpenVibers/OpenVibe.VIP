@@ -16,7 +16,8 @@ const shell = require('openvibe-shared/shell');
 
 const SITE_NAME = 'OpenVibe.VIP';
 const NETWORK_URL = 'https://openvibe.network';
-const DEFAULT_DESCRIPTION = 'Memberships on the OpenVibe network: join a creator\'s plan, see the terms you joined under and the perks that come with it on every OpenVibe site.';
+// The one shared home summary (pages.HOME_DESCRIPTION, pinned equal by test).
+const DEFAULT_DESCRIPTION = 'Back creators with a membership on every OpenVibe site. Creators can offer one for their channel; developers can check one from their app.';
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,7 +78,7 @@ function createLayout({ config, release }) {
         // the SSR footer; the rest of the head is this site's own.
         return shell.page({
             name: SITE_NAME, service: 'vip', lang: 'en',
-            title: o.title || `${SITE_NAME} — memberships across OpenVibe`,
+            title: o.title || 'Memberships across OpenVibe · OpenVibe.VIP',
             titleSuffix: o.title ? ` · ${SITE_NAME}` : undefined,
             siteName: SITE_NAME, description, canonical, robots,
             type: o.ogType || 'website', image: o.ogImage, jsonLd: o.jsonLd,
