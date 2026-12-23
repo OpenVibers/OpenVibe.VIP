@@ -18,9 +18,27 @@ const { fail, prefixedId, iso } = require('../util');
 const { creatorPath, checkoutReturn } = require('../creator-links');
 const { BillingCallError } = require('../billing-client');
 
+/**
+ * Whether Billing takes money now (Billing's `payments` in GET /api/v1/rates, or in a refusal's details). Open only when
+ * Billing says so; anything else is closed, with Billing's own title and message, or none when Billing did not say
+ * (no answer, an older answer without the field, words that are not text): the page then says so in its own plain words.
+ */
+function paymentsFrom(answer) {
+    const p = answer && typeof answer === 'object' ? answer.payments : null;
+    if (p && p.open === true) return { open: true };
+    const said = (v) => typeof v === 'string' && v.trim() !== '';
+    return p && said(p.title) && said(p.message) ? { open: false, title: p.title, message: p.message } : { open: false, title: null, message: null };
+}
+
 function billingProblem(err) {
     if (!(err instanceof BillingCallError)) throw err;
     const code = err.code || '';
+    if (code === 'billing.payments_closed') {
+        // A decision, not an outage: Billing's own sentence (it alone knows whether anything was charged), and its words.
+        const body = err.body && typeof err.body === 'object' ? err.body : {};
+        const detail = typeof body.detail === 'string' && body.detail.trim() ? body.detail : 'OpenVibe.Billing is not taking payments right now.';
+        fail(409, 'vip.payments_closed', detail, { payments: paymentsFrom(body.details && body.details.payments ? body.details : body) });
+    }
     if (code === 'billing.frozen') fail(503, 'vip.billing_frozen', 'payments are paused right now; please try again later');
     if (code === 'billing.insufficient_funds') fail(409, 'vip.checkout.insufficient_credit', 'your Vibes credit does not cover this membership');
     if (code === 'billing.provider_disabled' || code === 'billing.invalid_input') fail(409, 'vip.checkout.provider_unavailable', 'that payment method is not available right now');
@@ -146,4 +164,4 @@ function createCheckout({ db, now, config, billing, creators, plans, entitlement
     return { start, cancel, byId, present };
 }
 
-module.exports = { createCheckout, billingProblem };
+module.exports = { createCheckout, billingProblem, paymentsFrom };

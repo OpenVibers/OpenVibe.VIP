@@ -162,12 +162,13 @@ async function startBilling(network, clock) {
     const periods = [];              // { sub_id, subject, scope, starts, ends, revoked, txn }
     const idem = new Map();
     const calls = [];
-    const state = { down: false, frozen: false, credit: new Map(), tiers: new Map() };   // tiers: creator → Map(tier → { price_cents, status })
-    /** Billing's tier price (contracts 0.201.0): a row, else tier 1 at the default 499; [status, code] when not for sale. */
+    // payments: Billing's `payments` (OpenVibe.Billing #525); a test closes it with { open: false, title, message }.
+    const state = { down: false, frozen: false, credit: new Map(), tiers: new Map(), payments: { open: true } };   // tiers: creator → Map(tier → { price_cents, status })
+    /** Billing's tier price (contracts 0.201.0): a row, else tier 1 at the default 500 (OpenVibe.Billing #528); [status, code] when not for sale. */
     function tierPrice(creator, tier) {
         const row = (state.tiers.get(creator) || new Map()).get(tier);
         if (row) return row.status === 'active' ? row.price_cents : [409, 'billing.tier_archived'];
-        return tier === 1 ? 499 : [422, 'billing.tier_unknown'];
+        return tier === 1 ? 500 : [422, 'billing.tier_unknown'];
     }
     const now = () => clock.now();
     const iso = (ms) => new Date(ms).toISOString();
@@ -196,7 +197,7 @@ async function startBilling(network, clock) {
     }
     const present = (s) => ({
         id: s.id, subscriber: { type: 'user', id: s.subscriber }, streamer: { type: 'user', id: s.streamer }, tier: s.tier || 1, provider: s.provider,
-        status: s.status, auto_renew: s.auto_renew, cancel_at_period_end: s.cancel_at_period_end, price_cents: s.price_cents || 499,
+        status: s.status, auto_renew: s.auto_renew, cancel_at_period_end: s.cancel_at_period_end, price_cents: s.price_cents || 500,
         current_period_end: s.current_period_end, created_at: s.created_at, updated_at: s.updated_at, legacy_live_id: s.legacy_live_id ?? null,
     });
     function envelope(type, subject, payload) {
@@ -220,7 +221,7 @@ async function startBilling(network, clock) {
             subs.set(s.id, s);
         }
         Object.assign(s, { status: 'active', auto_renew: autoRenew, cancel_at_period_end: false, current_period_end: iso(end), updated_at: iso(t) });
-        if (tier != null) Object.assign(s, { tier, price_cents: priceCents || s.price_cents || 499 });
+        if (tier != null) Object.assign(s, { tier, price_cents: priceCents || s.price_cents || 500 });
         periods.push({ sub_id: s.id, subject: member, scope: creator, starts: start, ends: end, revoked: false, txn });
         return { sub: s, txn, events: [envelope('billing.transaction.settled', { type: 'transaction', id: txn }, { transaction_id: txn, type: 'subscription', from_subject: member, to_subject: creator }), entEvent(member, creator, renewal ? 'renewed' : 'granted', { transaction_id: txn })] };
     }
@@ -272,10 +273,15 @@ async function startBilling(network, clock) {
         const store = (status, out) => { const k = req.headers['idempotency-key']; if (k) idem.set(k, { status, body: out }); send(res, status, out); };
 
         if (p === '/api/v1/rates' && req.method === 'GET') {
-            return send(res, 200, { currency: 'vibes-bits', subscription: { price_cents: 499, streamer_share_pct: 70, site_route_fee_pct: 10, period_days: 30 }, providers: { powerchat: true, stripe: true } });
+            // ratesGate: a promise that holds the answer (as it was when asked) back, the way a slow Billing would.
+            const payments = state.payments; const open = payments.open === true;
+            if (state.ratesGate) await state.ratesGate;
+            return send(res, 200, { currency: 'vibes-bits', subscription: { price_cents: 500, streamer_share_pct: 70, site_route_fee_pct: 10, period_days: 30 }, payments, providers: { powerchat: open, stripe: open } });
         }
         if (p === '/api/v1/intents' && req.method === 'POST') {
             if (!need('billing.intent.create')) return undefined;
+            // Billing refuses before its idempotency store, so the same key works the day payments open.
+            if (state.payments.open !== true) return send(res, 409, { code: 'billing.payments_closed', detail: 'We\u2019re not taking payments yet: OpenVibe is still being built. Nothing was charged.', details: { payments: state.payments } });
             if (replay()) return undefined;
             if (body.subject.id === body.streamer.id) return send(res, 422, { code: 'billing.self_dealing' });
             if (!['powerchat', 'stripe'].includes(body.provider)) return send(res, 409, { code: 'billing.provider_disabled' });
@@ -334,7 +340,7 @@ async function startBilling(network, clock) {
             const e = auth(req, null);
             if (e) return send(res, e[0], e[1]);
             const tiers = [...(state.tiers.get(m[1]) || new Map()).entries()].sort((a, b) => a[0] - b[0]).map(([tier, r]) => ({ tier, price_cents: r.price_cents, status: r.status }));
-            return send(res, 200, { streamer: { type: 'user', id: m[1] }, tiers, default_price_cents: 499, min_price_cents: 100, max_price_cents: 50000, max_tiers: 10 });
+            return send(res, 200, { streamer: { type: 'user', id: m[1] }, tiers, default_price_cents: 500, min_price_cents: 100, max_price_cents: 50000, max_tiers: 10 });
         }
         m = p.match(/^\/api\/v1\/tiers\/([^/]+)\/(\d+)$/);
         if (m && req.method === 'PUT') {

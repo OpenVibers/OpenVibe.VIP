@@ -1,0 +1,162 @@
+'use strict';
+/**
+ * Payments closed at Billing (OpenVibe.Billing #525: `payments` in GET /api/v1/rates). While Billing takes no money the
+ * join screens show Billing's own title and message in place of the form (signed in or not), the card does not say
+ * "Join", a page opened before the close gets Billing's sentence as a plain notice and the note from then on, and the
+ * API answers 409 vip.payments_closed with Billing's words. Paying with Vibes a person already has still works. Billing
+ * not answering is closed, in plain words. Open again, the form comes back by itself. The default plan is $5.
+ */
+const assert = require('assert');
+const { boot, harness } = require('./helpers/app');
+const { paymentsFrom } = require('../server/domain/checkout');
+
+const { test, run } = harness('payments-closed');
+
+const CLOSED = {
+    open: false,
+    title: 'We\u2019re not taking your money yet',
+    message: 'OpenVibe is open source and still being built. We\u2019ll turn payments on when it\u2019s worth paying for.',
+};
+const esc = (s) => s.replace(/'/g, '&#39;');
+
+(async () => {
+    const t = await boot();
+    const creator = t.network.newUser('paula', { role: 'streamer' });
+    const fan = t.network.newUser('quinn');
+    const saver = t.network.newUser('rosa');
+    const ttl = t.config.billing.ratesTtlMs;
+    const pageOf = async (user) => (await t.page(`/@${creator.username}`, user ? { user } : {})).text;
+    const card = async () => (await t.call('GET', `/api/v1/creators/${creator.username}/card`)).json.card;
+    let plan;
+
+    test('open: the form, the "Join" card and Billing\'s $5', async () => {
+        plan = (await t.call('POST', '/api/v1/plans', { user: creator, body: { name: 'Club', benefits: ['A badge'], publish: true } })).json.plan;
+        assert.strictEqual(plan.price_cents, 500, 'the price is Billing\'s, $5');
+        const html = await pageOf(fan);
+        assert.ok(html.includes(`<form method="post" action="/u/${creator.subject}/join" class="join">`));
+        assert.match(html, /<b>\$5\.00<\/b> every 30 days/);
+        assert.doesNotMatch(html, /payments-note/);
+        assert.strictEqual((await card()).joining_open, true);
+    });
+
+    test('closed: Billing\'s two sentences in place of the form, signed in or not; the price stays as information', async () => {
+        t.billing.state.payments = { ...CLOSED };
+        t.clock.advance(ttl + 1);
+        for (const user of [fan, null]) {
+            const html = await pageOf(user);
+            assert.ok(html.includes(`<p class="payments-note-title">${esc(CLOSED.title)}</p><p>${esc(CLOSED.message)}</p>`), 'Billing\'s words, as Billing wrote them');
+            assert.doesNotMatch(html, /class="join"|name="provider"|Sign in to join|Join Club|notice-error/);
+            assert.match(html, /<b>\$5\.00<\/b> every 30 days/);
+        }
+        const c = await card();
+        assert.strictEqual(c.joining_open, false, 'the card does not offer "Join"');
+        assert.strictEqual(c.price.price_cents, 500);
+        const widget = await fetch(`${t.base}/embed/${creator.username}/widget`).then((r) => r.text());
+        assert.match(widget, />See the plans<\/a>/);
+    });
+
+    test('the API refuses with Billing\'s words, and nothing is handed off', async () => {
+        const r = await t.call('POST', '/api/v1/checkout', { user: fan, body: { plan_id: plan.id, provider: 'stripe' } });
+        assert.strictEqual(r.status, 409, r.text);
+        assert.strictEqual(r.json.code, 'vip.payments_closed');
+        assert.match(r.json.detail, /Nothing was charged/);
+        assert.deepStrictEqual(r.json.details.payments, CLOSED);
+        const rows = await t.domain.db.prepare('SELECT status FROM vip_checkouts WHERE member_subject = ?').all(fan.subject);
+        assert.ok(rows.every((x) => x.status === 'failed'), 'no checkout link was handed out');
+    });
+
+    test('spending Vibes a person already has still works while closed', async () => {
+        t.billing.state.credit.set(saver.subject, 1000);
+        const r = await t.call('POST', '/api/v1/checkout', { user: saver, body: { plan_id: plan.id, provider: 'credit' } });
+        assert.strictEqual(r.status, 201, r.text);
+        assert.strictEqual(r.json.membership_started, true);
+        assert.strictEqual(t.billing.state.credit.get(saver.subject), 500);
+    });
+
+    test('a page opened while open: the join gets Billing\'s sentence as a plain notice, and the note at once', async () => {
+        t.billing.state.payments = { open: true };
+        t.clock.advance(ttl + 1);
+        const before = await pageOf(fan);
+        assert.match(before, /class="join"/);
+        t.billing.state.payments = { ...CLOSED };   // closed at Billing; VIP's cache still says open
+        const res = await t.page(`/@${creator.username}/join`, { user: fan, method: 'POST', form: { _csrf: t.csrf(before), plan_id: plan.id, provider: 'stripe', auto_renew: '1' } });
+        assert.strictEqual(res.status, 303);
+        const to = new URL(res.location, t.base);
+        assert.strictEqual(to.pathname, `/u/${creator.subject}`);
+        assert.match(to.searchParams.get('ok'), /^We\u2019re not taking payments yet.*Nothing was charged\.$/);
+        assert.strictEqual(to.searchParams.get('error'), null);
+        const after = (await t.page(`${to.pathname}${to.search}`, { user: fan })).text;
+        assert.match(after, /<p class="notice" role="status">We\u2019re not taking payments yet/);
+        assert.ok(after.includes(esc(CLOSED.message)), 'the note shows now, not when the cache runs out');
+        assert.doesNotMatch(after, /class="join"|notice-error/);
+    });
+
+    test('an "open" answer asked for before Billing refused does not bring the form back', async () => {
+        t.billing.state.payments = { open: true };
+        t.clock.advance(ttl + 1);
+        const before = await pageOf(fan);
+        t.clock.advance(ttl + 1);
+        let release;
+        t.billing.state.ratesGate = new Promise((r) => { release = r; });
+        const late = pageOf(null);   // asks Billing while open; the answer is held back
+        await new Promise((r) => setTimeout(r, 100));
+        t.billing.state.payments = { ...CLOSED };
+        t.clock.advance(1);
+        const res = await t.page(`/@${creator.username}/join`, { user: fan, method: 'POST', form: { _csrf: t.csrf(before), plan_id: plan.id, provider: 'stripe' } });
+        assert.match(new URL(res.location, t.base).searchParams.get('ok') || '', /not taking payments/);
+        release();
+        t.billing.state.ratesGate = null;
+        await late;
+        const after = await pageOf(fan);
+        assert.doesNotMatch(after, /class="join"/, 'the late "open" did not overwrite Billing\'s refusal');
+        assert.ok(after.includes(esc(CLOSED.message)));
+    });
+
+    test('Billing not answering: closed, in plain words, never Billing\'s words typed here', async () => {
+        t.billing.state.payments = { open: true };
+        t.billing.state.down = true;
+        t.clock.advance(ttl + 1);
+        try {
+            for (const user of [fan, null]) {
+                const html = await pageOf(user);
+                assert.match(html, /<div class="payments-note"><p>Joining is closed for now: OpenVibe\.Billing did not answer\. Please try again later\.<\/p><\/div>/);
+                assert.doesNotMatch(html, /class="join"|name="provider"|Sign in to join|not taking your money/);
+            }
+            assert.strictEqual((await card()).joining_open, false, 'no answer is not "open"');
+        } finally { t.billing.state.down = false; }
+    });
+
+    test('open again: the form comes back by itself', async () => {
+        t.clock.advance(ttl + 1);
+        const html = await pageOf(fan);
+        assert.match(html, /class="join"/);
+        assert.doesNotMatch(html, /payments-note/);
+        assert.strictEqual((await card()).joining_open, true);
+    });
+
+    test('closed without words: plain words that do not say Billing was silent', async () => {
+        t.billing.state.payments = { open: false };
+        t.clock.advance(ttl + 1);
+        const html = await pageOf(fan);
+        assert.match(html, /<div class="payments-note"><p>Joining is closed for now: OpenVibe\.Billing is not taking payments yet\.<\/p><\/div>/);
+        assert.doesNotMatch(html, /class="join"|did not answer/);
+        t.billing.state.payments = { open: true };
+        t.clock.advance(ttl + 1);
+    });
+
+    test('only an explicit open is open; words that are not text are not shown', () => {
+        assert.deepStrictEqual(paymentsFrom({ payments: { open: true } }), { open: true });
+        for (const answer of [null, {}, { payments: null }, { payments: { open: 'true' } }, { payments: { open: false, title: '', message: 'x' } }, { payments: { open: false, title: { a: 1 }, message: 'x' } }]) {
+            assert.deepStrictEqual(paymentsFrom(answer), { open: false, title: null, message: null }, JSON.stringify(answer));
+        }
+        assert.deepStrictEqual(paymentsFrom({ payments: { ...CLOSED, extra: 1 } }), CLOSED);
+    });
+
+    test('the price form\'s example is $5', async () => {
+        const d = await t.page('/dashboard', { user: creator });
+        const no = await t.page(`/dashboard/plans/${plan.id}/price`, { user: creator, method: 'POST', form: { _csrf: t.csrf(d.text), price: 'five' } });
+        assert.match(decodeURIComponent(new URL(no.location, t.base).searchParams.get('error')), /like 5\.00\./);
+    });
+
+    await run().finally(async () => await t.close());
+})();

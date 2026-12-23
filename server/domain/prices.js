@@ -62,7 +62,7 @@ function createPrices({ config, billing, now }) {
         if (!plan || !plan.billing_kind) fail(409, 'vip.plan.not_sold', 'this plan is not sold through Billing, so it has no price');
         if (!creator || !creator.subject) fail(409, 'vip.plan.not_sold', 'this creator cannot sell through Billing');
         const cents = Number(priceCents);
-        if (!Number.isSafeInteger(cents) || cents <= 0) fail(422, 'vip.invalid_input', 'price must be an amount in dollars and cents, like 4.99');
+        if (!Number.isSafeInteger(cents) || cents <= 0) fail(422, 'vip.invalid_input', 'price must be an amount in dollars and cents, like 5.00');
         try {
             // A fresh key per change: the same price set twice is two calls, and a retry of one call is the same call.
             const out = await billing.setTier({ creator: creator.subject, tier: Number(plan.billing_tier) || 1, priceCents: cents, key: `vip:tier:${prefixedId('vtp', now())}`, traceparent });
@@ -77,7 +77,7 @@ function createPrices({ config, billing, now }) {
         }
     }
 
-    /** "$4.99" from cents, and cents from "4.99" / "$4.99" / "5" (null when it is not an amount). */
+    /** "$5.00" from cents, and cents from "5.00" / "$5.00" / "5" (null when it is not an amount). */
     const centsFromDollars = (v) => {
         const m = /^\s*\$?\s*(\d{1,6})(?:\.(\d{1,2}))?\s*$/.exec(String(v == null ? '' : v));
         return m ? Number(m[1]) * 100 + Number((m[2] || '0').padEnd(2, '0')) : null;

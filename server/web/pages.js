@@ -12,6 +12,7 @@ const kit = require('openvibe-shared/kit');
 const glyphs = require('openvibe-shared/glyphs');
 const { esc } = require('../util');
 const { creatorPath } = require('../creator-links');
+const { paymentsFrom } = require('../domain/checkout');
 
 const fmtDate = (s) => {
     if (!s) return '';
@@ -44,6 +45,12 @@ function priceLine(rates, cents) {
     if (!price) return '<p class="price muted">OpenVibe.Billing charges the price; it is shown at checkout.</p>';
     const days = sub && Number(sub.period_days) > 0 ? Number(sub.period_days) : null;
     return `<p class="price"><b>${money(price)}</b>${days ? ` every ${esc(days)} days` : ''}, charged and renewed by OpenVibe.Billing.</p>`;
+}
+
+/** What a join screen shows while Billing takes no money: Billing's own two sentences, else plain words (no answer at all, or no words). */
+function paymentsNote(pay, answered) {
+    if (pay.title && pay.message) return `<div class="payments-note"><p class="payments-note-title">${esc(pay.title)}</p><p>${esc(pay.message)}</p></div>`;
+    return `<div class="payments-note"><p>${answered ? 'Joining is closed for now: OpenVibe.Billing is not taking payments yet.' : 'Joining is closed for now: OpenVibe.Billing did not answer. Please try again later.'}</p></div>`;
 }
 
 function perkList(perks) {
@@ -269,6 +276,8 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
             ? '<div class="card member-box"><p class="muted">We could not confirm your membership with OpenVibe.Billing just now. Nothing about it has changed; try again shortly.</p></div>'
             : '';
     const periodDays = rates && rates.subscription ? Number(rates.subscription.period_days) : null;
+    // Billing says whether it takes money now; the form comes back by itself the moment it does.
+    const pay = paymentsFrom(rates);
     const planCards = plans.length ? plans.map((p) => {
         const v = p.current_version;
         const join = readOnly ? '' : !p.purchasable
@@ -276,6 +285,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
             : isOwner ? '<p class="muted">The plan you offer your members (you are not subscribed to it).</p>'
                 : member && member.status === 'active' ? ''
                     : !providers.length ? '<p class="muted">Joining through OpenVibe.Billing is not open yet.</p>'
+                    : !pay.open ? paymentsNote(pay, !!rates)
                     : viewer
                         ? `<form method="post" action="${creatorPath(creator)}/join" class="join">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(p.id)}">
 <label>Pay with <select name="provider">${providers.map((x) => `<option value="${esc(x)}">${esc(x === 'credit' ? 'your Vibes credit' : x === 'powerchat' ? 'PowerChat' : x)}</option>`).join('')}</select></label>
