@@ -37,7 +37,9 @@ function billingProblem(err) {
         // A decision, not an outage: Billing's own sentence (it alone knows whether anything was charged), and its words.
         const body = err.body && typeof err.body === 'object' ? err.body : {};
         const detail = typeof body.detail === 'string' && body.detail.trim() ? body.detail : 'OpenVibe.Billing is not taking payments right now.';
-        fail(409, 'vip.payments_closed', detail, { payments: paymentsFrom(body.details && body.details.payments ? body.details : body) });
+        // A refusal is closed whatever its words say: an `open: true` carried inside it never reopens a page or answers open.
+        const said = body.details && body.details.payments ? body.details.payments : body.payments;
+        fail(409, 'vip.payments_closed', detail, { payments: paymentsFrom({ payments: { ...(said && typeof said === 'object' ? said : {}), open: false } }) });
     }
     if (code === 'billing.frozen') fail(503, 'vip.billing_frozen', 'payments are paused right now; please try again later');
     if (code === 'billing.insufficient_funds') fail(409, 'vip.checkout.insufficient_credit', 'your Vibes credit does not cover this membership');

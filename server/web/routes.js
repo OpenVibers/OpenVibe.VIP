@@ -26,6 +26,7 @@ const { createForms } = require('./forms');
 const pages = require('./pages');
 
 const { creatorPath, RESERVED } = require('../creator-links');
+const { paymentsFrom } = require('../domain/checkout');
 // The sitemap's lastmod: when this server booted — a real date, computed once, never per request.
 const BOOT_AT = new Date().toISOString();
 
@@ -456,6 +457,9 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
             const isOwner = !!(req.viewer && req.viewer.subject === c.subject);
             const member = req.viewer && !isOwner ? await entitlements.check(req.viewer.subject, c.subject, { mode: 'auto' }) : null;
             const name = c.display_name || c.username;
+            const charge = list.some((p) => p.purchasable) ? await rates() : null;
+            // Whether anyone can join now, the same answer as the card's joining_open: a way to pay, and Billing taking money.
+            const joinable = config.billing.providers.length > 0 && paymentsFrom(charge).open;
             // The posts: the title and the tier are public, the text only for a member of that tier.
             const posts = [];
             for (const row of await domain.posts.rows({ creatorId: c.id })) {
@@ -464,7 +468,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
                 // above it reads it too). When no such plan can be joined, the post offers no way in — a
                 // primary button must never lead to a dead end.
                 const needed = tiers.length ? Math.min(...tiers) : null;
-                const target = needed == null ? null : list.filter((p) => p.purchasable && p.tier && p.tier >= needed).sort((a, b) => a.tier - b.tier)[0];
+                const target = needed == null || !joinable ? null : list.filter((p) => p.purchasable && p.tier && p.tier >= needed).sort((a, b) => a.tier - b.tier)[0];
                 const access = isOwner
                     ? { unlocked: true }
                     : await domain.posts.access({
@@ -484,7 +488,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
                 // Every creator page the sitemap names is indexable, plans or not (Search Console: 34 listed pages were
                 // noindex; the owner's rule, 11-21: a page in a sitemap is made indexable, never hidden).
                 robots: 'index,follow',
-                body: pages.creatorPage({ creator: creators.present(c), plans: list, viewer: req.viewer, member, rates: list.some((p) => p.purchasable) ? await rates() : null, providers: config.billing.providers, token: req.viewer ? forms.token(req.viewer.subject) : '', query: req.query, isOwner, posts }),
+                body: pages.creatorPage({ creator: creators.present(c), plans: list, viewer: req.viewer, member, rates: charge, providers: config.billing.providers, token: req.viewer ? forms.token(req.viewer.subject) : '', query: req.query, isOwner, posts }),
             });
         } catch (e) { next(e); }
     });

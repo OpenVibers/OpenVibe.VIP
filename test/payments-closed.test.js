@@ -9,6 +9,7 @@
 const assert = require('assert');
 const { boot, harness } = require('./helpers/app');
 const { paymentsFrom } = require('../server/domain/checkout');
+const { BillingCallError } = require('../server/billing-client');
 
 const { test, run } = harness('payments-closed');
 
@@ -150,6 +151,51 @@ const esc = (s) => s.replace(/'/g, '&#39;');
             assert.deepStrictEqual(paymentsFrom(answer), { open: false, title: null, message: null }, JSON.stringify(answer));
         }
         assert.deepStrictEqual(paymentsFrom({ payments: { ...CLOSED, extra: 1 } }), CLOSED);
+    });
+
+    test('a members-only post offers no "Become a member" while joining is closed', async () => {
+        const d = await t.page('/dashboard', { user: creator });
+        const w = await t.page('/dashboard/posts', { user: creator, method: 'POST', form: { title: 'Studio notes', body: 'The mix.', tiers: '1', _csrf: t.csrf(d.text) } });
+        assert.strictEqual(w.status, 303, w.text.slice(0, 200));
+        t.billing.state.payments = { open: true };
+        t.clock.advance(ttl + 1);
+        for (const user of [fan, null]) assert.match(await pageOf(user), /Become a member/, 'open: the post leads to the plan');
+        try {
+            t.billing.state.payments = { ...CLOSED };
+            t.clock.advance(ttl + 1);
+            for (const user of [fan, null]) {
+                const html = await pageOf(user);
+                assert.match(html, /Studio notes/);
+                assert.doesNotMatch(html, /Become a member/, 'no button that leads to the closed note');
+                assert.match(html, /which is not open to join yet/);
+            }
+        } finally {
+            t.billing.state.payments = { open: true };
+            t.clock.advance(ttl + 1);
+        }
+    });
+
+    test('a refusal is closed even when the words it carries say open', async () => {
+        const before = await pageOf(fan);
+        assert.match(before, /class="join"/);
+        const createIntent = t.domain.billing.createIntent;
+        t.domain.billing.createIntent = async () => {
+            throw new BillingCallError('Billing 409 billing.payments_closed', { status: 409, code: 'billing.payments_closed', body: { code: 'billing.payments_closed', detail: 'Not now. Nothing was charged.', details: { payments: { ...CLOSED, open: true } } } });
+        };
+        try {
+            const r = await t.call('POST', '/api/v1/checkout', { user: fan, body: { plan_id: plan.id, provider: 'stripe' } });
+            assert.strictEqual(r.status, 409, r.text);
+            assert.strictEqual(r.json.code, 'vip.payments_closed');
+            assert.deepStrictEqual(r.json.details.payments, CLOSED, 'a refusal never answers open');
+            const res = await t.page(`/@${creator.username}/join`, { user: fan, method: 'POST', form: { _csrf: t.csrf(before), plan_id: plan.id, provider: 'stripe' } });
+            assert.match(new URL(res.location, t.base).searchParams.get('ok') || '', /^Not now/);
+            const after = await pageOf(fan);
+            assert.doesNotMatch(after, /class="join"/, 'the refusal closed the page, it did not keep the form for the cache time');
+            assert.ok(after.includes(esc(CLOSED.message)));
+        } finally {
+            t.domain.billing.createIntent = createIntent;
+            t.clock.advance(ttl + 1);
+        }
     });
 
     test('the price form\'s example is $5', async () => {
