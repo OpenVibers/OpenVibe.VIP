@@ -109,7 +109,7 @@ function createEntitlements({ db, now, config, billing, outbox, memberships, pla
     }
 
     /** A cancellation scheduled at Billing: the period still runs; only the flag changes. */
-    async function applyCanceled({ member, creator, subscriptionId, subscriptionStatus, currentPeriodEnd, eventId, asOf, traceparent, source = 'event' }) {
+    async function applyCanceled({ member, creator, subscriptionId, subscriptionStatus, currentPeriodEnd, eventId, asOf, traceparent, source = 'event', tier }) {
         return await db.tx(async () => {
             const prev = await getRow(member, creator);
             if (!prev) return { outcome: 'no_projection', changed: false };
@@ -117,7 +117,7 @@ function createEntitlements({ db, now, config, billing, outbox, memberships, pla
             const active = subscriptionStatus === 'active' ? !!prev.active : false;
             return await apply({
                 member, creator, active, expiresAt: active ? (prev.expires_at || currentPeriodEnd) : prev.expires_at, cancelAtPeriodEnd: true,
-                subscriptionId, subscriptionStatus, graceUntil: prev.grace_until, reason: 'cancel_scheduled', source, eventId, asOf, traceparent,
+                subscriptionId, subscriptionStatus, graceUntil: prev.grace_until, reason: 'cancel_scheduled', source, eventId, asOf, tier, traceparent,
             });
         });
     }
@@ -158,7 +158,8 @@ function createEntitlements({ db, now, config, billing, outbox, memberships, pla
         const out = await apply({
             member, creator, active: !!(e && e.active), expiresAt: (e && e.expires_at) || null,
             cancelAtPeriodEnd: sub ? !!sub.cancel_at_period_end : undefined, subscriptionId: sub ? sub.id : undefined,
-            subscriptionStatus: sub ? sub.status : undefined, graceUntil: (e && e.grace_until) || (sub && sub.grace_until) || undefined, reason: 'checked', source: 'billing_check', asOf: now(), traceparent,
+            subscriptionStatus: sub ? sub.status : undefined, graceUntil: (e && e.grace_until) || (sub && sub.grace_until) || undefined, reason: 'checked', source: 'billing_check', asOf: now(),
+            tier: (e && e.tier) || undefined, traceparent,
         });
         return out.row || await getRow(member, creator);
     }

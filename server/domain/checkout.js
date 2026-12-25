@@ -149,7 +149,7 @@ function createCheckout({ db, now, config, billing, creators, plans, entitlement
         const s = (out && out.subscription) || {};
         await entitlements.applyCanceled({
             member, creator: creator.subject, subscriptionId: s.id || sub.id, subscriptionStatus: s.status || 'active',
-            currentPeriodEnd: s.current_period_end || null, asOf: now(), traceparent, source: 'billing_check',
+            currentPeriodEnd: s.current_period_end || null, asOf: now(), tier: s.tier || sub.tier || undefined, traceparent, source: 'billing_check',
         });
         return { already: false, expires_at: row.expires_at, provider_sync: out && out.provider_sync };
     }
