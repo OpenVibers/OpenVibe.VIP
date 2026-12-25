@@ -16,6 +16,7 @@ const { test, run } = harness('tiers');
     const live = t.network.newUser('lively');
     let basic;
     let superfan;
+    let patron;
 
     test('a creator publishes two tiers and prices them on Billing (tier 1 at the default until set)', async () => {
         const one = await t.call('POST', '/api/v1/plans', { user: creator, body: { name: 'Supporter', benefits: ['Badge'], publish: true } });
@@ -90,6 +91,54 @@ const { test, run } = harness('tiers');
         const co = await t.call('POST', '/api/v1/checkout', { user: t.network.newUser('early'), body: { plan_id: three.json.plan.id, provider: 'credit' } });
         assert.strictEqual(co.status, 409);
         assert.strictEqual(co.json.code, 'vip.checkout.unavailable');
+        patron = three.json.plan;
+    });
+
+    test('a tier-1 payment after a tier-3 checkout left open is filed under tier 1, and tier-3 posts stay closed', async () => {
+        const priced = await t.call('PATCH', `/api/v1/plans/${patron.id}`, { user: creator, body: { price_cents: 4000 } });
+        assert.strictEqual(priced.status, 200, priced.text);
+        const c = await t.domain.creators.bySubject(creator.subject);
+        const post = await t.domain.posts.create({ creatorId: c.id, title: 'Patron room', body: 'For tier 3 only.', tiers: [3], actor: creator.subject });
+        const bodyOf = async (user) => await t.call('GET', `/api/v1/creators/${creator.subject}/posts/${post.id}/body`, { user });
+
+        const left = t.network.newUser('leftopen');
+        const co = await t.call('POST', '/api/v1/checkout', { user: left, body: { plan_id: patron.id, provider: 'stripe' } });
+        assert.strictEqual(co.status, 201, co.text);
+        assert.strictEqual(co.json.checkout.status, 'handed_off');
+        t.clock.advance(86_400_000);   // a day later, the member pays tier 1 instead (Billing's grant carries tier 1, no checkout id)
+        await t.deliverAll(t.billing.pay(left.subject, creator.subject, { provider: 'stripe', tier: 1, priceCents: 300 }).events);
+        const m = await t.domain.memberships.get(left.subject, c.id);
+        assert.strictEqual(m.plan_id, basic.id, 'filed under the tier-1 plan Billing charged');
+        assert.strictEqual((await t.domain.memberships.present(m)).plan_version.name, 'Supporter');
+        const body = await bodyOf(left);
+        assert.strictEqual(body.status, 403, body.text);
+        assert.strictEqual(body.json.code, 'vip.member_only');
+        const kept = await t.domain.db.prepare('SELECT status FROM vip_checkouts WHERE id = ?').get(co.json.checkout.id);
+        assert.strictEqual(kept.status, 'handed_off', 'the tier-3 hand-off was not used for the tier-1 payment');
+
+        // The same member's membership filed under tier 3 earlier is put back under Billing's tier on the next word from Billing.
+        await t.domain.db.prepare('UPDATE vip_memberships SET plan_id = ?, plan_version_id = ? WHERE id = ?').run(patron.id, patron.current_version_id, m.id);
+        await t.deliverAll(t.billing.pay(left.subject, creator.subject, { provider: 'stripe' }).events);   // a tier-1 renewal
+        assert.strictEqual((await t.domain.memberships.get(left.subject, c.id)).plan_id, basic.id, 'a renewal at tier 1 is filed under tier 1');
+        assert.strictEqual((await bodyOf(left)).status, 403);
+        await t.domain.db.prepare('UPDATE vip_memberships SET plan_id = ?, plan_version_id = ? WHERE id = ?').run(patron.id, patron.current_version_id, m.id);
+        const sub = (await t.domain.entitlements.getRow(left.subject, creator.subject)).subscription_id;
+        await t.deliverAll(t.billing.cancel(sub).events);   // the cancellation names the tier too
+        assert.strictEqual((await t.domain.memberships.get(left.subject, c.id)).plan_id, basic.id, 'a cancellation at tier 1 is filed under tier 1');
+    });
+
+    test('a tier-2 payment Billing reports on a direct check is filed under the tier-2 checkout', async () => {
+        const c = await t.domain.creators.bySubject(creator.subject);
+        const post = await t.domain.posts.create({ creatorId: c.id, title: 'Second row', body: 'For tier 2.', tiers: [2], actor: creator.subject });
+        const payer = t.network.newUser('directcheck');
+        const co = await t.call('POST', '/api/v1/checkout', { user: payer, body: { plan_id: superfan.id, provider: 'stripe' } });
+        assert.strictEqual(co.status, 201, co.text);
+        t.billing.pay(payer.subject, creator.subject, { provider: 'stripe', tier: 2, priceCents: 1500 });   // its events are not delivered yet
+        t.clock.advance(t.config.projection.maxAgeMs + 1);   // the "not a member" from the checkout's own check has aged out, so VIP asks Billing
+        const body = await t.call('GET', `/api/v1/creators/${creator.subject}/posts/${post.id}/body`, { user: payer });
+        assert.strictEqual(body.status, 200, body.text);
+        assert.strictEqual((await t.domain.memberships.get(payer.subject, c.id)).plan_id, superfan.id);
+        assert.strictEqual((await t.domain.db.prepare('SELECT status FROM vip_checkouts WHERE id = ?').get(co.json.checkout.id)).status, 'used');
     });
 
     await run();

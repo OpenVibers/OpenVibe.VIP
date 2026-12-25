@@ -75,7 +75,7 @@ function consumerRouter({ domain, config, log = console, accountData = null, acc
             if (!isUserSubject(member) || !isUserSubject(creator)) return 'ignored:bad_subjects';
             return (await entitlements.applyCanceled({
                 member, creator, subscriptionId: s.id || null, subscriptionStatus: s.status || null,
-                currentPeriodEnd: s.current_period_end || null, eventId: event.event_id, asOf,
+                currentPeriodEnd: s.current_period_end || null, eventId: event.event_id, asOf, tier: s.tier || undefined,
             })).outcome;
         }
         if (event.event_type === 'billing.transaction.reversed') {
