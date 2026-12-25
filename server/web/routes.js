@@ -26,6 +26,7 @@ const { createForms } = require('./forms');
 const pages = require('./pages');
 
 const { creatorPath, RESERVED } = require('../creator-links');
+const { paymentsFrom } = require('../domain/checkout');
 // The sitemap's lastmod: when this server booted — a real date, computed once, never per request.
 const BOOT_AT = new Date().toISOString();
 
@@ -54,9 +55,15 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
     let ratesCache = { at: 0, value: null };
     async function rates() {
         if (domain.now() - ratesCache.at < config.billing.ratesTtlMs) return ratesCache.value;
-        try { ratesCache = { at: domain.now(), value: await billing.rates() }; } catch { ratesCache = { at: domain.now() - config.billing.ratesTtlMs + 30_000, value: null }; }
+        const asked = domain.now();
+        let next;
+        try { next = { at: domain.now(), value: await billing.rates() }; } catch { next = { at: domain.now() - config.billing.ratesTtlMs + 30_000, value: null }; }
+        // An answer asked for before a newer one (a checkout Billing refused as closed) does not overwrite it.
+        if (asked > ratesCache.at) ratesCache = next;
         return ratesCache.value;
     }
+    /** Billing refused a checkout because it takes no money now: the plan pages say so at once, not after the cache. */
+    const paymentsClosed = (payments) => { ratesCache = { at: domain.now(), value: { ...(ratesCache.value || {}), payments } }; };
 
     const send = (res, status, o) => {
         // A public page names its Markdown twin in the Link header, exactly as the agent layer's own
@@ -73,14 +80,14 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
         return res.status(status).type('html').send(layout.page(o));
     };
     const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
-    /** A price typed in a form ("4.99", "$5"): cents, or null when left blank; anything else is refused. */
+    /** A price typed in a form ("5.00", "$5"): cents, or null when left blank; anything else is refused. */
     function priceInput(v, { required = false } = {}) {
         if (v == null || String(v).trim() === '') {
-            if (required) throw new VipError(422, 'vip.invalid_input', 'Type a monthly price, like 4.99.');
+            if (required) throw new VipError(422, 'vip.invalid_input', 'Type a monthly price, like 5.00.');
             return null;
         }
         const cents = prices.centsFromDollars(v);
-        if (cents == null || cents <= 0) throw new VipError(422, 'vip.invalid_input', 'Type the monthly price in dollars and cents, like 4.99.');
+        if (cents == null || cents <= 0) throw new VipError(422, 'vip.invalid_input', 'Type the monthly price in dollars and cents, like 5.00.');
         return cents;
     }
     const notFound = (req, res) => send(res, 404, { title: 'Not found', robots: 'noindex', viewer: req.viewer, body: pages.errorPage({ status: 404, title: 'Nothing here', message: 'That page does not exist.' }) });
@@ -450,6 +457,9 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
             const isOwner = !!(req.viewer && req.viewer.subject === c.subject);
             const member = req.viewer && !isOwner ? await entitlements.check(req.viewer.subject, c.subject, { mode: 'auto' }) : null;
             const name = c.display_name || c.username;
+            const charge = list.some((p) => p.purchasable) ? await rates() : null;
+            // Whether anyone can join now, the same answer as the card's joining_open: a way to pay, and Billing taking money.
+            const joinable = config.billing.providers.length > 0 && paymentsFrom(charge).open;
             // The posts: the title and the tier are public, the text only for a member of that tier.
             const posts = [];
             for (const row of await domain.posts.rows({ creatorId: c.id })) {
@@ -458,7 +468,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
                 // above it reads it too). When no such plan can be joined, the post offers no way in — a
                 // primary button must never lead to a dead end.
                 const needed = tiers.length ? Math.min(...tiers) : null;
-                const target = needed == null ? null : list.filter((p) => p.purchasable && p.tier && p.tier >= needed).sort((a, b) => a.tier - b.tier)[0];
+                const target = needed == null || !joinable ? null : list.filter((p) => p.purchasable && p.tier && p.tier >= needed).sort((a, b) => a.tier - b.tier)[0];
                 const access = isOwner
                     ? { unlocked: true }
                     : await domain.posts.access({
@@ -478,7 +488,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
                 // Every creator page the sitemap names is indexable, plans or not (Search Console: 34 listed pages were
                 // noindex; the owner's rule, 11-21: a page in a sitemap is made indexable, never hidden).
                 robots: 'index,follow',
-                body: pages.creatorPage({ creator: creators.present(c), plans: list, viewer: req.viewer, member, rates: list.some((p) => p.purchasable) ? await rates() : null, providers: config.billing.providers, token: req.viewer ? forms.token(req.viewer.subject) : '', query: req.query, isOwner, posts }),
+                body: pages.creatorPage({ creator: creators.present(c), plans: list, viewer: req.viewer, member, rates: charge, providers: config.billing.providers, token: req.viewer ? forms.token(req.viewer.subject) : '', query: req.query, isOwner, posts }),
             });
         } catch (e) { next(e); }
     });
@@ -516,10 +526,19 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
         const c = req.joinCreator;
         const plan = await plans.byId(String(req.body.plan_id || ''));
         if (!plan || plan.creator_id !== c.id) throw new VipError(404, 'vip.plan_not_found', 'that plan is not offered here');
-        const out = await checkout.start({
-            member: req.viewer.subject, planId: req.body.plan_id, provider: req.body.provider, autoRenew: bool(req.body.auto_renew),
-            traceparent: req.ov.traceparent,
-        });
+        let out;
+        try {
+            out = await checkout.start({
+                member: req.viewer.subject, planId: req.body.plan_id, provider: req.body.provider, autoRenew: bool(req.body.auto_renew),
+                traceparent: req.ov.traceparent,
+            });
+        } catch (e) {
+            // A page opened while payments were open: Billing's own sentence as a plain notice (not an error), and the
+            // plan page shows its words in place of the form from now on.
+            if (!(e instanceof VipError) || e.code !== 'vip.payments_closed') throw e;
+            paymentsClosed((e.extra && e.extra.payments) || { open: false });
+            return back(res, creatorPath(c), 'ok', e.detail);
+        }
         if (out.membership_started) return back(res, '/me', 'ok', `Welcome — you are now a member of ${c.display_name || c.username}.`);
         if (out.checkout_url && !out.checkout_ref) return res.redirect(303, out.checkout_url);
         return send(res, 200, { title: 'Finish joining', robots: 'noindex,nofollow', viewer: req.viewer, body: pages.checkoutPage({ creator: creators.present(c), out }) });

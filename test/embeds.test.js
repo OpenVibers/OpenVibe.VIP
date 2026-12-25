@@ -50,7 +50,7 @@ const { test, run } = harness('embeds');
         assert.strictEqual(club.join_url, `http://vip.test/u/${lena.subject}#plan-club`);
         assert.strictEqual(club.terms_url, `http://vip.test/u/${lena.subject}/plans/club`);
         assert.strictEqual(card.joining_open, true);
-        assert.deepStrictEqual(card.price, { price_cents: 499, period_days: 30, charged_by: 'OpenVibe.Billing' });
+        assert.deepStrictEqual(card.price, { price_cents: 500, period_days: 30, charged_by: 'OpenVibe.Billing' });
         assert.deepStrictEqual(card.members, { count: 2, shown: true, stale: false });
         assert.strictEqual(card.badge.label, 'Supporter');
         assert.strictEqual(card.badge.svg_url, `http://vip.test/embed/u/${lena.subject}/badge.svg`);

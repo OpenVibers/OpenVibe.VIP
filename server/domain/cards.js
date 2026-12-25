@@ -20,19 +20,23 @@
  * about recently.
  */
 const { creatorPath } = require('../creator-links');
+const { paymentsFrom } = require('./checkout');
 const BADGE_SUFFIX = /\s+badge$/i;
 
 function createCards({ db, config, creators, plans, perks, billing, prices = null, now, log = console }) {
     const counts = new Map();   // creator id → { at, count, stale, pending }
     let rates = { at: -Infinity, value: null };
 
-    /** Billing's rates (the price new members pay), cached like the plan pages do. */
+    /**
+     * Billing's rates, cached like the plan pages do: { sub } the price new members pay, and { open } whether Billing
+     * takes money now. When Billing does not answer the last price stays, but payments count as closed.
+     */
     async function price() {
         if (now() - rates.at >= config.billing.ratesTtlMs) {
-            try { rates = { at: now(), value: await billing.rates() }; } catch { rates = { at: now() - config.billing.ratesTtlMs + 30_000, value: rates.value }; }
+            try { rates = { at: now(), value: await billing.rates() }; } catch { rates = { at: now() - config.billing.ratesTtlMs + 30_000, value: rates.value ? { ...rates.value, payments: null } : null }; }
         }
         const sub = rates.value && rates.value.subscription;
-        return sub && sub.price_cents ? sub : null;
+        return { sub: sub && sub.price_cents ? sub : null, open: paymentsFrom(rates.value).open };
     }
 
     /**
@@ -94,8 +98,10 @@ function createCards({ db, config, creators, plans, perks, billing, prices = nul
         if (!u || !c.username) return null;
         const list = await publicPlans(c);
         if (!list.length) return null;
-        const joiningOpen = config.billing.providers.length > 0 && list.some((p) => p.purchasable);
-        const [members, sub] = await Promise.all([memberCount(c), list.some((p) => p.purchasable) ? await price() : null]);
+        const [members, charge] = await Promise.all([memberCount(c), list.some((p) => p.purchasable) ? await price() : null]);
+        const sub = charge && charge.sub;
+        // The plan page shows Billing's words in place of the form while it takes no money: the card does not say "Join".
+        const joiningOpen = config.billing.providers.length > 0 && !!charge && charge.open;
         return {
             creator: { username: c.username, display_name: c.display_name || c.username, url: u.page },
             plans: (await Promise.all(list.map(async (p) => {
