@@ -21,7 +21,7 @@ const { test, run } = harness('tiers');
         const one = await t.call('POST', '/api/v1/plans', { user: creator, body: { name: 'Supporter', benefits: ['Badge'], publish: true } });
         assert.strictEqual(one.status, 201, one.text);
         basic = one.json.plan;
-        assert.deepStrictEqual([basic.tier, basic.price_cents, basic.purchasable], [1, 499, true], 'tier 1 without a price sells at Billing\'s default');
+        assert.deepStrictEqual([basic.tier, basic.price_cents, basic.purchasable], [1, 500, true], 'tier 1 without a price sells at Billing\'s default');
         const two = await t.call('POST', '/api/v1/plans', { user: creator, body: { name: 'Superfan', benefits: ['Badge', 'Monthly call'], tier: 2, publish: true } });
         assert.strictEqual(two.status, 201, two.text);
         superfan = two.json.plan;

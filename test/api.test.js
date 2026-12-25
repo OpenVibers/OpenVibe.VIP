@@ -165,7 +165,7 @@ const { test, run } = harness('api');
         assert.strictEqual(p.status, 200);
         assert.match(p.text, /Front row/);
         assert.match(p.text, /Monthly stream/);
-        assert.match(p.text, /\$4\.99<\/b> every 30 days/);
+        assert.match(p.text, /\$5\.00<\/b> every 30 days/);
         assert.match(p.text, /Sign in to join/);
         assert.ok(p.text.includes(`<link rel="canonical" href="http://vip.test${stable}">`));
         assert.match(p.text, /\/shared\/navbar\.js\?v=[0-9a-f]{12}/);
