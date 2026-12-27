@@ -165,11 +165,11 @@ function v1Router({ domain, apiAuth, limits, assertionFor }) {
         const b = req.body || {};
         const c = await actingCreator(req, b.creator, CAP.planCreate);
         const actor = req.principal.kind === 'service' ? req.principal.sub : req.principal.subject;
-        const plan = await plans.create({
+        // With price_cents: a draft until Billing takes the price, then published (domain.createPlanWithPrice).
+        const { plan } = await domain.createPlanWithPrice(c, {
             creatorId: c.id, slug: b.slug, name: b.name, description: b.description, benefits: b.benefits, perks: b.perks,
-            billingKind: b.billing_kind, tier: b.tier, publish: bool(b.publish), changeNote: b.change_note, actor, traceparent: trace(req),
-        });
-        if (b.price_cents != null && plan.billing_kind) await domain.prices.set(c, plan, b.price_cents, { traceparent: trace(req) });
+            billingKind: b.billing_kind, tier: b.tier, publish: bool(b.publish), changeNote: b.change_note, actor,
+        }, b.price_cents, { traceparent: trace(req) });
         res.status(201).json({ plan: await presentPlanFull(plan) });
     }));
     const managedPlan = async (req, cap) => {

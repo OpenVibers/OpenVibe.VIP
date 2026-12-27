@@ -85,10 +85,11 @@ function createPlans({ db, now, outbox, creators, perks, baseUrl = '', indexnow 
         }, { traceparent });
     }
 
+    const TIER_TAKEN = 'another published plan is already sold at this tier; archive it first, or create this plan at another tier';
     function publishConflict(e) {
         // PostgreSQL unique_violation (23505) on the one-published-plan-per-tier index of vip_plans.
         if (e && e.code === '23505' && e.table === 'vip_plans' && /\(creator_id, billing_kind, billing_tier\)/.test(e.detail || '')) {
-            fail(409, 'vip.plan.billing_product_taken', 'another published plan is already sold at this tier; archive it first, or create this plan at another tier');
+            fail(409, 'vip.plan.billing_product_taken', TIER_TAKEN);
         }
         throw e;
     }
@@ -105,7 +106,8 @@ function createPlans({ db, now, outbox, creators, perks, baseUrl = '', indexnow 
         fail(409, 'vip.plan.tiers_full', `a creator sells at most ${MAX_TIER} tiers; archive a plan first`);
     }
 
-    async function create({ creatorId, slug: s, name, description, benefits, perks: perkRefs, billingKind, tier, publish = false, changeNote, actor = null, traceparent }) {
+    // publishLater: a draft that is meant to be published next (createPlanWithPrice), so its tier must be free now.
+    async function create({ creatorId, slug: s, name, description, benefits, perks: perkRefs, billingKind, tier, publish = false, publishLater = false, changeNote, actor = null, traceparent }) {
         const creator = await creators.byId(creatorId);
         if (!creator) fail(404, 'vip.creator_not_found', `no creator ${creatorId}`);
         const kind = billingKind === undefined ? (creator.kind === 'network' ? null : 'channel_subscription') : (billingKind || null);
@@ -116,6 +118,7 @@ function createPlans({ db, now, outbox, creators, perks, baseUrl = '', indexnow 
         if (await db.prepare('SELECT 1 FROM vip_plans WHERE creator_id = ? AND slug = ?').get(creatorId, planSlug)) fail(409, 'vip.plan_exists', `a plan ${planSlug} already exists`);
         const perkRows = await perks.resolveForPlan(creatorId, perkRefs || []);
         const billingTier = kind ? await tierFor(creatorId, tier) : 1;
+        if (publishLater && kind && await purchasable(creatorId, kind, billingTier)) fail(409, 'vip.plan.billing_product_taken', TIER_TAKEN);
         const at = iso(now());
         const id = prefixedId('vpl', now());
         try {

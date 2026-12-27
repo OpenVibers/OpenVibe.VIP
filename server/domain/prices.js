@@ -11,6 +11,7 @@
  *                              Cached per creator (config.billing.ratesTtlMs), dropped when the creator sets one.
  *   priceOf(table, tier)       the price new members pay for a tier, or null when it is not for sale
  *   set(creator, plan, cents)  set the plan's tier price on Billing
+ *   checkCents(cents)          the price as whole cents above 0, or a 422
  */
 const { fail, prefixedId } = require('../util');
 const { BillingCallError } = require('../billing-client');
@@ -57,12 +58,18 @@ function createPrices({ config, billing, now }) {
         });
     }
 
+    /** A price in whole cents above 0, or a 422. */
+    function checkCents(priceCents) {
+        const cents = Number(priceCents);
+        if (!Number.isSafeInteger(cents) || cents <= 0) fail(422, 'vip.invalid_input', 'price must be an amount in dollars and cents, like 5.00');
+        return cents;
+    }
+
     /** The creator sets their plan's tier price (USD cents a month). */
     async function set(creator, plan, priceCents, { traceparent } = {}) {
         if (!plan || !plan.billing_kind) fail(409, 'vip.plan.not_sold', 'this plan is not sold through Billing, so it has no price');
         if (!creator || !creator.subject) fail(409, 'vip.plan.not_sold', 'this creator cannot sell through Billing');
-        const cents = Number(priceCents);
-        if (!Number.isSafeInteger(cents) || cents <= 0) fail(422, 'vip.invalid_input', 'price must be an amount in dollars and cents, like 5.00');
+        const cents = checkCents(priceCents);
         try {
             // A fresh key per change: the same price set twice is two calls, and a retry of one call is the same call.
             const out = await billing.setTier({ creator: creator.subject, tier: Number(plan.billing_tier) || 1, priceCents: cents, key: `vip:tier:${prefixedId('vtp', now())}`, traceparent });
@@ -83,7 +90,7 @@ function createPrices({ config, billing, now }) {
         return m ? Number(m[1]) * 100 + Number((m[2] || '0').padEnd(2, '0')) : null;
     };
 
-    return { forCreator, priceOf, withPrices, set, centsFromDollars };
+    return { forCreator, priceOf, withPrices, set, checkCents, centsFromDollars };
 }
 
 module.exports = { createPrices };
