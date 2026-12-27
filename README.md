@@ -538,6 +538,6 @@ Part of the [OpenVibe network](https://openvibe.network). Built in the open by [
 
 <!-- versions:start -->
 - openvibe-contracts: v0.511.0
-- openvibe-sdk: v0.259.0
+- openvibe-sdk: v0.260.0
 - openvibe-shared: v4.547.0
 <!-- versions:end -->
