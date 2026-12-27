@@ -71,13 +71,20 @@ function createDirectoryIdentity(config, { fetchImpl = globalThis.fetch } = {}) 
         return { subject, username, display_name: display, networkId: p.network_user_id };
     }
 
+    /**
+     * The current names of these subjects. A batch that did not come back 'ok' leaves its names out and
+     * sets `unavailable` on the result, so a caller can tell "no names" from "names not known now".
+     */
     async function names(references) {
         const subjects = [...new Set(references.filter(isUserSubject))];
         const out = new Map();
         for (let i = 0; i < subjects.length; i += 500) {
             const batch = subjects.slice(i, i + 500);
             const result = await json('/internal/identity/resolve-batch', batch);
-            if (result.status !== 'ok' || !result.body?.results) break;
+            if (result.status !== 'ok' || !result.body?.results) {
+                out.unavailable = true;
+                break;
+            }
             for (const subject of batch) {
                 const p = person(result.body, subject);
                 if (p) out.set(subject, p);

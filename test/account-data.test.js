@@ -105,5 +105,25 @@ const envelope = (id, type, payload) => ({ event_id: id, event_type: type, sourc
         assert.strictEqual(conf[0].body.retained.vip_creators, 1);
     });
 
+    test('a deleted creator\'s posts are no longer served through the API, to members neither; staff still see them', async () => {
+        const base = '/api/v1/creators/' + creator.subject + '/posts';
+        const postId = await db.value('SELECT id FROM vip_member_posts WHERE creator_id = $1', [creatorId]);
+        for (const [who, opts] of [['a signed-out caller', { token: null }], ['a member', { user: other }]]) {
+            const list = await t.call('GET', base, opts);
+            assert.strictEqual(list.status, 404, `${who}: the list is gone (${list.status})`);
+            assert.strictEqual(list.json.code, 'vip.creator_not_found');
+            assert.ok(!list.text.includes('Crew notes'), `${who}: no title`);
+            const one = await t.call('GET', `${base}/${postId}`, opts);
+            assert.strictEqual(one.status, 404, `${who}: the post is gone`);
+        }
+        const body = await t.call('GET', `${base}/${postId}/body`, { user: other });
+        assert.strictEqual(body.status, 404, 'a member gets no text');
+        assert.ok(!body.text.includes('The set list for Friday.'));
+        const staff = t.network.newUser('root', { role: 'admin' });
+        const seen = await t.call('GET', base, { user: staff });
+        assert.strictEqual(seen.status, 200, 'staff still read the list');
+        assert.strictEqual(seen.json.posts.length, 1);
+    });
+
     try { await run(); } finally { await t.close(); await stub.close(); }
 })();

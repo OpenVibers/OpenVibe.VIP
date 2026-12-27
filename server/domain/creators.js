@@ -72,7 +72,10 @@ function createCreators({ db, now, directory, legacyProfileStrict }) {
             AND EXISTS (SELECT 1 FROM vip_plans p WHERE p.creator_id = c.id AND p.status = 'published')
             ORDER BY c.id LIMIT ?`).all(limit);
         if (!directory) return [];
-        return (await project(rows)).filter(Boolean).sort((a, b) => a.username.localeCompare(b.username));
+        // A directory with no names because Network did not answer is an outage, not an empty list.
+        const names = await directory.names(rows.map(r => r?.subject));
+        if (names.unavailable) fail(503, 'vip.identity_unavailable', 'creator names cannot be read right now; try again in a minute');
+        return rows.map(r => projection(r, names.get(r?.subject))).filter(Boolean).sort((a, b) => a.username.localeCompare(b.username));
     }
 
     /** Never let an old local display label describe a new owner's plan or membership. */
