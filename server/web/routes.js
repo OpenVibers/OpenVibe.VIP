@@ -333,9 +333,9 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
             withAs(req);
             const c = await dashCreator(req);
             const cents = priceInput(req.body.price);
-            const plan = await plans.create({ creatorId: c.id, name: req.body.name, description: req.body.description, benefits: lines(req.body.benefits), perks: list(req.body.perks), tier: req.body.tier || undefined, publish: bool(req.body.publish), actor: req.viewer.subject, traceparent: req.ov.traceparent });
-            if (cents != null && plan.billing_kind) await prices.set(c, plan, cents, { traceparent: req.ov.traceparent });
-            back(res, to, 'ok', `Plan created${plan.status === 'published' ? ' and published' : ''}${cents != null && plan.billing_kind ? ` at ${dollars(cents)} a month` : ''}.`);
+            // With a price: a draft until Billing takes the price, then published (domain.createPlanWithPrice).
+            const { plan, priced } = await domain.createPlanWithPrice(c, { creatorId: c.id, name: req.body.name, description: req.body.description, benefits: lines(req.body.benefits), perks: list(req.body.perks), tier: req.body.tier || undefined, publish: bool(req.body.publish), actor: req.viewer.subject }, cents, { traceparent: req.ov.traceparent });
+            back(res, to, 'ok', `Plan created${plan.status === 'published' ? ' and published' : ''}${priced ? ` at ${dollars(cents)} a month` : ''}.`);
         }, opts);
         // The plan's tier price, kept and charged by Billing (domain/prices.js).
         post(`${base}/plans/:id/price`, async (req, res, to) => {

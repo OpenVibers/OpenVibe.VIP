@@ -243,7 +243,7 @@ handle or `network`.
 | `GET /creators/:ref/card` | — (public) | — | the membership card (below), the same as `/embed/u/:subject/card.json` |
 | `GET /plans?creator=&include=drafts,archived` | `vip.plan.list` for drafts | owner | plans with current/draft versions |
 | `GET /plans/:id`, `GET /plans/:id/versions` | `vip.plan.list` for drafts | owner | a plan; its version history (published versions are public) |
-| `POST /plans` | `vip.plan.create` (body `creator`) | self / staff for `network` | create (v1) at `tier` (else the next free one), optionally `publish` and `price_cents` (the tier's monthly price, set on Billing) |
+| `POST /plans` | `vip.plan.create` (body `creator`) | self / staff for `network` | create (v1) at `tier` (else the next free one), optionally `publish` and `price_cents` (the tier's monthly price, set on Billing; with a price the plan is published only after Billing took it, else it stays a draft and the error says so) |
 | `PATCH /plans/:id` | `vip.plan.update` | owner | edit → new version; `price_cents` sets the tier's price on Billing (not a term: no new version) |
 | `POST /plans/:id/publish` | `vip.plan.update` | owner | publish the latest version |
 | `POST /plans/:id/archive` | `vip.plan.archive` | owner | archive |
@@ -537,7 +537,7 @@ A placeholder is never counted as an implemented service.
 Part of the [OpenVibe network](https://openvibe.network). Built in the open by [OpenVibers](https://github.com/OpenVibers).
 
 <!-- versions:start -->
-- openvibe-contracts: v0.515.0
+- openvibe-contracts: v0.516.0
 - openvibe-sdk: v0.262.0
 - openvibe-shared: v4.556.0
 <!-- versions:end -->
