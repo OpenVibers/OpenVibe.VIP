@@ -62,6 +62,155 @@ async function writePost(t, creator, { title, body, tiers = ['1'] }) {
     return res;
 }
 
+test('staff hide a post the creator had hidden: the hide is theirs, and the creator cannot show it again', async () => {
+    const t = await boot();
+    try {
+        const creator = t.network.newUser('lena');
+        const staff = t.network.newUser('mod', { role: 'admin' });
+        await publishTiers(t, creator, [1]);
+        await writePost(t, creator, { title: 'Studio notes', body: 'The secret of the mix: 60% patience.', tiers: ['1'] });
+        const c = await t.domain.creators.bySubject(creator.subject);
+        const [row] = await t.domain.posts.rows({ creatorId: c.id, includeHidden: true });
+
+        // The creator hides it from their dashboard.
+        const dash = await t.page('/dashboard', { user: creator });
+        const own = await t.page(`/dashboard/posts/${row.id}/hide`, { user: creator, method: 'POST', form: { _csrf: t.csrf(dash.text) } });
+        assert.strictEqual(own.status, 303);
+        assert.strictEqual((await t.domain.posts.byId(row.id)).hidden_by, creator.subject);
+
+        // Staff hide it from the Moderation list.
+        const staffDash = await t.page('/dashboard', { user: staff });
+        const mod = await t.page(`/dashboard/moderation/posts/${row.id}/hide`, { user: staff, method: 'POST', form: { _csrf: t.csrf(staffDash.text) } });
+        assert.strictEqual(mod.status, 303);
+        assert.match(decodeURIComponent(mod.location), /ok=Post hidden\./);
+        const after = await t.domain.posts.byId(row.id);
+        assert.strictEqual(after.hidden_by, staff.subject, 'the hide is now staff\'s');
+        assert.strictEqual(after.hide_reason, 'hidden by staff');
+
+        // The creator's "Show again", from the dashboard and through the API, leaves it hidden.
+        const dash2 = await t.page('/dashboard', { user: creator });
+        const show = await t.page(`/dashboard/posts/${row.id}/unhide`, { user: creator, method: 'POST', form: { _csrf: t.csrf(dash2.text) } });
+        assert.strictEqual(show.status, 303);
+        assert.match(decodeURIComponent(show.location), /error=/, 'the dashboard says no');
+        const api = await t.call('POST', '/api/v1/posts/' + row.id + '/unhide', { user: creator });
+        assert.strictEqual(api.status, 403);
+        assert.strictEqual((await t.domain.posts.byId(row.id)).status, 'hidden');
+
+        // The same through the API: a creator-hidden post that staff hide there is staff's too.
+        await t.domain.posts.unhide(row.id, { actor: staff.subject, staff: true });
+        await t.domain.posts.hide(row.id, { actor: creator.subject });
+        const viaApi = await t.call('POST', '/api/v1/posts/' + row.id + '/hide', { user: staff, body: { reason: 'off-topic' } });
+        assert.strictEqual(viaApi.status, 200);
+        assert.strictEqual((await t.domain.posts.byId(row.id)).hidden_by, staff.subject);
+        assert.strictEqual((await t.call('POST', '/api/v1/posts/' + row.id + '/unhide', { user: creator })).status, 403);
+    } finally { await t.close(); }
+});
+
+test('a staff hide that lands while the creator shows the post again stays', async () => {
+    const t = await boot();
+    try {
+        const creator = t.network.newUser('lena');
+        const staff = t.network.newUser('mod', { role: 'admin' });
+        await publishTiers(t, creator, [1]);
+        await writePost(t, creator, { title: 'Studio notes', body: 'Text.', tiers: ['1'] });
+        const c = await t.domain.creators.bySubject(creator.subject);
+        const [row] = await t.domain.posts.rows({ creatorId: c.id, includeHidden: true });
+        await t.domain.posts.hide(row.id, { actor: creator.subject });
+        // A database that lets staff hide the post just before the creator's "show again" is written.
+        const db = t.domain.db;
+        let raced = false;
+        const racing = Object.create(db);
+        racing.prepare = (sql) => {
+            const st = db.prepare(sql);
+            if (raced || !/SET status = 'published'/.test(sql)) return st;
+            return { ...st, run: async (...args) => {
+                raced = true;
+                await db.prepare("UPDATE vip_member_posts SET hidden_by = ?, hide_reason = 'hidden by staff' WHERE id = ?").run(staff.subject, row.id);
+                return await st.run(...args);
+            } };
+        };
+        const posts = createPosts({ db: racing, now: t.domain.now, creators: t.domain.creators, plans: t.domain.plans, memberships: t.domain.memberships, entitlements: t.domain.entitlements });
+        await assert.rejects(() => posts.unhide(row.id, { actor: creator.subject }), (e) => e.status === 403);
+        assert.ok(raced, 'the staff hide came in between');
+        const now = await t.domain.posts.byId(row.id);
+        assert.strictEqual(now.status, 'hidden', 'the staff hide stays');
+        assert.strictEqual(now.hidden_by, staff.subject);
+    } finally { await t.close(); }
+});
+
+test('a second moderator\'s Hide on a post a moderator already hid keeps the first one\'s reason, name and time', async () => {
+    const t = await boot();
+    try {
+        const creator = t.network.newUser('lena');
+        const first = t.network.newUser('mod1', { role: 'admin' });
+        const second = t.network.newUser('mod2', { role: 'admin' });
+        await publishTiers(t, creator, [1]);
+        await writePost(t, creator, { title: 'Studio notes', body: 'Text.', tiers: ['1'] });
+        const c = await t.domain.creators.bySubject(creator.subject);
+        const [row] = await t.domain.posts.rows({ creatorId: c.id, includeHidden: true });
+
+        // The first moderator hides it through the API, with a reason.
+        const hid = await t.call('POST', '/api/v1/posts/' + row.id + '/hide', { user: first, body: { reason: 'spam link' } });
+        assert.strictEqual(hid.status, 200);
+        const record = await t.domain.posts.byId(row.id);
+        assert.strictEqual(record.hidden_by, first.subject);
+
+        // A second moderator clicks Hide in the dashboard's Moderation list (it offers Hide on hidden posts too).
+        const dash = await t.page('/dashboard', { user: second });
+        const mod = await t.page(`/dashboard/moderation/posts/${row.id}/hide`, { user: second, method: 'POST', form: { _csrf: t.csrf(dash.text) } });
+        assert.strictEqual(mod.status, 303);
+        // …and through the API.
+        assert.strictEqual((await t.call('POST', '/api/v1/posts/' + row.id + '/hide', { user: second, body: { reason: 'other' } })).status, 200);
+        const after = await t.domain.posts.byId(row.id);
+        assert.strictEqual(after.hidden_by, first.subject, 'the first moderator stays the hider');
+        assert.strictEqual(after.hide_reason, 'spam link');
+        assert.strictEqual(after.hidden_at, record.hidden_at);
+
+        // A moderation service's hide is a moderator's hide too: staff do not take it over.
+        await t.domain.posts.unhide(row.id, { actor: first.subject, staff: true });
+        await t.domain.posts.hide(row.id, { actor: 'svc-moderation', reason: 'classifier' });
+        await t.domain.posts.hide(row.id, { actor: second.subject, reason: 'hidden by staff', staff: true });
+        const svc = await t.domain.posts.byId(row.id);
+        assert.strictEqual(svc.hidden_by, 'svc-moderation');
+        assert.strictEqual(svc.hide_reason, 'classifier');
+    } finally { await t.close(); }
+});
+
+test('a creator\'s hide that lands after a staff hide does not replace it', async () => {
+    const t = await boot();
+    try {
+        const creator = t.network.newUser('lena');
+        const staff = t.network.newUser('mod', { role: 'admin' });
+        await publishTiers(t, creator, [1]);
+        await writePost(t, creator, { title: 'Studio notes', body: 'Text.', tiers: ['1'] });
+        const c = await t.domain.creators.bySubject(creator.subject);
+        const [row] = await t.domain.posts.rows({ creatorId: c.id, includeHidden: true });
+        // Both read the published post; staff's hide is written just before the creator's.
+        const db = t.domain.db;
+        let raced = false;
+        const racing = Object.create(db);
+        racing.prepare = (sql) => {
+            const st = db.prepare(sql);
+            if (raced || !/SET status = 'hidden'/.test(sql)) return st;
+            return { ...st, run: async (...args) => {
+                raced = true;
+                await t.domain.posts.hide(row.id, { actor: staff.subject, reason: 'hidden by staff', staff: true });
+                return await st.run(...args);
+            } };
+        };
+        const posts = createPosts({ db: racing, now: t.domain.now, creators: t.domain.creators, plans: t.domain.plans, memberships: t.domain.memberships, entitlements: t.domain.entitlements });
+        await posts.hide(row.id, { actor: creator.subject });
+        assert.ok(raced, 'the staff hide came in between');
+        const now = await t.domain.posts.byId(row.id);
+        assert.strictEqual(now.status, 'hidden');
+        assert.strictEqual(now.hidden_by, staff.subject, 'the staff hide stays');
+        assert.strictEqual(now.hide_reason, 'hidden by staff');
+        // So the creator cannot show it again.
+        assert.strictEqual((await t.call('POST', '/api/v1/posts/' + row.id + '/unhide', { user: creator })).status, 403);
+        assert.strictEqual((await t.domain.posts.byId(row.id)).status, 'hidden');
+    } finally { await t.close(); }
+});
+
 test('a non-member and a signed-out visitor see the title, the tier and a way to join — never the text', async () => {
     const t = await boot();
     try {

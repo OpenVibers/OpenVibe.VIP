@@ -40,6 +40,7 @@ const { createEmbedRoutes } = require('./web/embeds');
 const { createLayout, assetVersion, setRelease } = require('./web/layout');
 const { createVipReadiness } = require('./observability');
 const pages = require('./web/pages');
+const { VipError } = require('./util');
 
 const VERSION = require('../package.json').version;
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -215,8 +216,16 @@ async function createApp(opts = {}) {
     app.use((err, req, res, next) => {
         if (err && err.type === 'entity.parse.failed') return http.sendProblem(res, 400, 'request.malformed_json', { ctx: req.ov });
         if (err && err.type === 'entity.too.large') return http.sendProblem(res, 413, 'request.too_large', { ctx: req.ov });
+        if (res.headersSent) { log.error('[VIP] unhandled error:', err); return undefined; }
+        // A page that needs a service which did not answer (creator names): a short no-store 503, never a cached empty page.
+        if (err instanceof VipError && err.status === 503) {
+            log.warn(`[VIP] ${req.path}: ${err.code}`);
+            res.set('Cache-Control', 'no-store').set('Retry-After', '30');
+            if (req.path.startsWith('/api/')) return http.sendProblem(res, 503, err.code, { ctx: req.ov, detail: err.detail });
+            if (/\.(md|txt|xml)$/.test(req.path) || req.query?.format === 'markdown') return res.status(503).type('text/plain').send('Not available right now. Please try again in a minute.\n');
+            return res.status(503).type('html').send(layout.page({ title: 'Not available right now', robots: 'noindex', body: pages.errorPage({ status: 503, title: 'Not available right now', message: 'This page could not load the creators. Please try again in a minute.' }) }));
+        }
         log.error('[VIP] unhandled error:', err);
-        if (res.headersSent) return undefined;
         if (req.path.startsWith('/api/')) return http.sendProblem(res, 500, 'vip.internal', { ctx: req.ov });
         return res.status(500).type('html').send(layout.page({ title: 'Error', robots: 'noindex', body: pages.errorPage({ status: 500, title: 'Something went wrong', message: 'This one is on us. Please try again.' }) }));
     });

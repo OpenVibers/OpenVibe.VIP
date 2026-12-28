@@ -115,14 +115,30 @@ function createPosts({ db, now, creators, plans, memberships, entitlements }) {
         return await byId(id);
     }
 
-    /** Hide a post (the creator's own call, or a staff moderation): it is not served at all any more. */
-    async function hide(id, { actor = null, reason = null } = {}) {
+    /**
+     * Hide a post (the creator's own call, or a staff moderation): it is not served at all any more.
+     * staff: a post the creator hid becomes staff's hide too, so the creator cannot show it again. A hide
+     * that is already a moderator's (staff or a moderation service) stays as it is: who, why and when.
+     * The write only lands on the state that was read, so a hide written meanwhile is never replaced.
+     */
+    async function hide(id, { actor = null, reason = null, staff = false } = {}) {
         const post = await byId(id);
         if (!post) fail(404, 'vip.post_not_found', 'no post ' + id);
-        if (post.status === 'hidden') return post;
+        if (post.status === 'hidden') {
+            if (!staff || post.hidden_by === actor) return post;
+            const creator = await creators.byId(post.creator_id);
+            const creatorsOwn = !post.hidden_by || (creator && creator.subject && post.hidden_by === creator.subject);
+            if (!creatorsOwn) return post;
+        }
         const at = iso(now());
-        await db.prepare("UPDATE vip_member_posts SET status = 'hidden', hidden_at = ?, hidden_by = ?, hide_reason = ?, updated_at = ? WHERE id = ?")
-            .run(at, actor, reason ? String(reason).slice(0, 300) : null, at, id);
+        const cleanReason = reason ? String(reason).slice(0, 300) : null;
+        const written = post.status === 'hidden'
+            ? await db.prepare("UPDATE vip_member_posts SET status = 'hidden', hidden_at = ?, hidden_by = ?, hide_reason = ?, updated_at = ? " +
+                "WHERE id = ? AND status = 'hidden' AND hidden_by IS NOT DISTINCT FROM ?").run(at, actor, cleanReason, at, id, post.hidden_by)
+            : await db.prepare("UPDATE vip_member_posts SET status = 'hidden', hidden_at = ?, hidden_by = ?, hide_reason = ?, updated_at = ? " +
+                "WHERE id = ? AND status = 'published'").run(at, actor, cleanReason, at, id);
+        // Another write landed between the read and this one: decide again on what is there now.
+        if (!written.changes) return await hide(id, { actor, reason, staff });
         return await byId(id);
     }
 
@@ -135,8 +151,10 @@ function createPosts({ db, now, creators, plans, memberships, entitlements }) {
             fail(403, 'vip.not_yours', 'a post hidden by staff stays hidden');
         }
         const at = iso(now());
-        await db.prepare("UPDATE vip_member_posts SET status = 'published', hidden_at = NULL, hidden_by = NULL, hide_reason = NULL, updated_at = ? WHERE id = ?")
-            .run(at, id);
+        // Only the hide that was checked: a staff hide written meanwhile stays.
+        const shown = await db.prepare("UPDATE vip_member_posts SET status = 'published', hidden_at = NULL, hidden_by = NULL, hide_reason = NULL, updated_at = ? " +
+            "WHERE id = ? AND status = 'hidden' AND hidden_by IS NOT DISTINCT FROM ?").run(at, id, post.hidden_by);
+        if (!shown.changes) return await unhide(id, { actor, staff });
         return await byId(id);
     }
 

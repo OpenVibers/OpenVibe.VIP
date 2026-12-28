@@ -407,6 +407,8 @@ function v1Router({ domain, apiAuth, limits, assertionFor }) {
     const postCreator = async (req) => {
         const c = await findCreator(req.params.ref);
         if (!c || !c.subject) fail(404, 'vip.creator_not_found', 'no such creator');
+        // A suspended creator (a deleted account) serves no posts, as their public page shows none; staff still see them.
+        if (c.status !== 'active' && !(req.principal.kind === 'user' && isStaff(req.principal))) fail(404, 'vip.creator_not_found', 'no such creator');
         return c;
     };
     const postRow = async (req, c) => {
@@ -470,7 +472,7 @@ function v1Router({ domain, apiAuth, limits, assertionFor }) {
         if (!row) fail(404, 'vip.post_not_found', 'no such post');
         requireManage(req, await creators.byId(row.creator_id), CAP.postModerate);
         const actor = req.principal.kind === 'service' ? req.principal.sub : req.principal.subject;
-        res.json({ post: domain.posts.present(await domain.posts.hide(row.id, { actor, reason: req.body && req.body.reason })) });
+        res.json({ post: domain.posts.present(await domain.posts.hide(row.id, { actor, reason: req.body && req.body.reason, staff: isStaff(req.principal) })) });
     }));
     r.post('/posts/:id/unhide', create, wrap(async (req, res) => {
         const row = await domain.posts.byId(req.params.id);

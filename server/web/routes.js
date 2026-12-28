@@ -132,10 +132,12 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
         sitemaps: [`${config.baseUrl}/sitemap.xml`],
         disallow: ['/me', '/dashboard', '/auth/', '/api/', '/embed/'],
     })));
-    router.get('/sitemap.xml', async (req, res) => {
-        // 12-15 (the owner: "anything not offered to search engines is offered"): the update log is indexed and was in no sitemap.
-        const urls = [{ loc: `${config.baseUrl}/`, lastmod: BOOT_AT }, { loc: `${config.baseUrl}/updates`, lastmod: BOOT_AT }, ...(await creators.listPublic({ limit: 5000 })).map((c) => ({ loc: `${config.baseUrl}${creatorPath(c)}`, lastmod: BOOT_AT }))];
-        res.type('application/xml').send(seo.sitemapXml(urls));
+    router.get('/sitemap.xml', async (req, res, next) => {
+        try {
+            // 12-15 (the owner: "anything not offered to search engines is offered"): the update log is indexed and was in no sitemap.
+            const urls = [{ loc: `${config.baseUrl}/`, lastmod: BOOT_AT }, { loc: `${config.baseUrl}/updates`, lastmod: BOOT_AT }, ...(await creators.listPublic({ limit: 5000 })).map((c) => ({ loc: `${config.baseUrl}${creatorPath(c)}`, lastmod: BOOT_AT }))];
+            res.type('application/xml').send(seo.sitemapXml(urls));
+        } catch (e) { next(e); }
     });
     // /llms.txt (llmstxt.org): a plain-markdown map of the site for language-model crawlers.
     // AGT-5: own pages link their Markdown twins (openvibe-shared 4.108.0); ## Optional is what an agent may skip.
@@ -213,14 +215,16 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
 
     // What shipped on OpenVibe.VIP: the shared update log every OpenVibe site has.
     router.get('/updates', (req, res) => send(res, 200, { viewer: req.viewer, canonicalPath: '/updates', title: 'What shipped on OpenVibe.VIP', body: frame.updatesBody({ service: 'vip', siteName: 'OpenVibe.VIP' }) + `<script src="${ovServe.url('shipped.js')}" defer></script>` }));
-    router.get('/', async (req, res) => {
-        const list = (await creators.listPublic()).map(creators.present);
-        const live = liveNow ? await liveNow.list() : [];
-        send(res, 200, {
-            title: pages.HOME_TITLE, description: pages.HOME_DESCRIPTION, jsonLd: [seo.jsonLd.website({ name: 'OpenVibe.VIP', url: `${String(config.baseUrl).replace(/\/+$/, '')}/`, description: pages.HOME_DESCRIPTION }), seo.jsonLd.organization(), pages.homeFaqJsonLd()],
-            active: 'home', viewer: req.viewer, canonicalPath: '/', styles: [require('openvibe-shared/showcase').STYLESHEET],
-            body: pages.home({ creators: list, live, networkUrl: config.network.url }),
-        });
+    router.get('/', async (req, res, next) => {
+        try {
+            const list = (await creators.listPublic()).map(creators.present);
+            const live = liveNow ? await liveNow.list() : [];
+            send(res, 200, {
+                title: pages.HOME_TITLE, description: pages.HOME_DESCRIPTION, jsonLd: [seo.jsonLd.website({ name: 'OpenVibe.VIP', url: `${String(config.baseUrl).replace(/\/+$/, '')}/`, description: pages.HOME_DESCRIPTION }), seo.jsonLd.organization(), pages.homeFaqJsonLd()],
+                active: 'home', viewer: req.viewer, canonicalPath: '/', styles: [require('openvibe-shared/showcase').STYLESHEET],
+                body: pages.home({ creators: list, live, networkUrl: config.network.url }),
+            });
+        } catch (e) { next(e); }
     });
 
     // ── The member's page ────────────────────────────────────
@@ -422,7 +426,7 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
         if (!isStaff(req.viewer)) throw new VipError(403, 'vip.not_staff', 'only staff moderate posts');
         const row = await domain.posts.byId(req.params.id);
         if (!row) throw new VipError(404, 'vip.post_not_found', 'no such post');
-        await domain.posts.hide(row.id, { actor: req.viewer.subject, reason: 'hidden by staff' });
+        await domain.posts.hide(row.id, { actor: req.viewer.subject, reason: 'hidden by staff', staff: true });
         back(res, to, 'ok', 'Post hidden.');
     }, { backTo: '/dashboard' });
     post('/dashboard/moderation/posts/:id/unhide', async (req, res, to) => {
