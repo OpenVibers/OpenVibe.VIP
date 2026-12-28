@@ -136,6 +136,50 @@ const { test, run } = harness('plan-price-first');
         assert.strictEqual(tierOf(other, 7), null);
     });
 
+    test('a tier has one live plan and one price: a draft at that tier does not change it', async () => {
+        const owner = t.network.newUser('onetier', { role: 'streamer' });
+        const live = await t.call('POST', '/api/v1/plans', { user: owner, body: { name: 'Gold', tier: 2, price_cents: 1000, publish: true } });
+        assert.strictEqual(live.status, 201, live.text);
+        const realSet = t.domain.billing.setTier;
+        let calls = 0;
+        t.domain.billing.setTier = async (...a) => { calls++; return await realSet.apply(t.domain.billing, a); };
+        let draft, patched, form;
+        try {
+            // A new draft at the live plan's tier, with a price and no "publish".
+            draft = await t.call('POST', '/api/v1/plans', { user: owner, body: { name: 'Gold draft', tier: 2, price_cents: 100 } });
+            assert.strictEqual(draft.status, 409, draft.text);
+            assert.strictEqual(draft.json.code, 'vip.plan.billing_product_taken');
+            assert.match(draft.json.detail, /^The plan was saved as a draft and its price was not set: another published plan/);
+            assert.strictEqual(draft.json.details.plan_status, 'draft');
+            // The draft's own price, from the API and from the dashboard.
+            patched = await t.call('PATCH', `/api/v1/plans/${draft.json.details.plan_id}`, { user: owner, body: { price_cents: 200 } });
+            const d = await t.page('/dashboard', { user: owner });
+            form = await t.page(`/dashboard/plans/${draft.json.details.plan_id}/price`, { user: owner, method: 'POST', form: { _csrf: t.csrf(d.text), price: '3.00' } });
+        } finally { t.domain.billing.setTier = realSet; }
+        assert.strictEqual(patched.status, 409, patched.text);
+        assert.strictEqual(patched.json.code, 'vip.plan.billing_product_taken');
+        assert.match(notice(form), /error=.*another published plan is already sold at this tier/, notice(form));
+        assert.strictEqual(calls, 0, 'Billing was not asked to change the tier');
+        assert.deepStrictEqual(tierOf(owner, 2), { price_cents: 1000, status: 'active' }, 'the live plan keeps its price');
+
+        // The owner still prices the live plan, and so does a service holding the capability.
+        const own = await t.call('PATCH', `/api/v1/plans/${live.json.plan.id}`, { user: owner, body: { price_cents: 1200 } });
+        assert.strictEqual(own.status, 200, own.text);
+        assert.strictEqual(tierOf(owner, 2).price_cents, 1200);
+        const svc = await t.call('PATCH', `/api/v1/plans/${live.json.plan.id}`, { cap: ['vip.plan.update'], body: { price_cents: 1300 } });
+        assert.strictEqual(svc.status, 200, svc.text);
+        assert.strictEqual(tierOf(owner, 2).price_cents, 1300);
+
+        // Once the live plan is archived, the draft at its tier is priced and published.
+        assert.strictEqual((await t.call('POST', `/api/v1/plans/${live.json.plan.id}/archive`, { user: owner })).status, 200);
+        const next = await t.call('PATCH', `/api/v1/plans/${draft.json.details.plan_id}`, { user: owner, body: { price_cents: 900 } });
+        assert.strictEqual(next.status, 200, next.text);
+        assert.strictEqual(tierOf(owner, 2).price_cents, 900);
+        const pub = await t.call('POST', `/api/v1/plans/${draft.json.details.plan_id}/publish`, { user: owner });
+        assert.strictEqual(pub.status, 200, pub.text);
+        assert.deepStrictEqual([pub.json.plan.status, pub.json.plan.price_cents], ['published', 900]);
+    });
+
     await run();
     await t.close();
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -23,7 +23,7 @@ function createDomain({ db, config, outbox, billing, now = () => Date.now(), log
     const entitlements = createEntitlements({ db, now, config, billing, outbox, memberships, plans, log });
     const policies = createPolicies({ db, now, creators, plans, perks, memberships, entitlements });
     const checkout = createCheckout({ db, now, config, billing, creators, plans, entitlements, periods });
-    const prices = createPrices({ config, billing, now });
+    const prices = createPrices({ config, billing, now, plans });
     const cards = createCards({ db, config, creators, plans, perks, billing, prices, now, log });
     // The posts a creator writes for the members of their tiers (readers are decided by the entitlement check).
     const posts = createPosts({ db, now, creators, plans, memberships, entitlements });
@@ -56,8 +56,8 @@ function createDomain({ db, config, outbox, billing, now = () => Date.now(), log
         let priced = false;
         if (draft.billing_kind) {
             try {
-                // Checked again right before the price is sent: a plan published meanwhile at this tier keeps its price.
-                if (publish && await plans.purchasable(draft.creator_id, draft.billing_kind, draft.billing_tier)) fail(409, 'vip.plan.billing_product_taken', 'another published plan is already sold at this tier');
+                // prices.set checks right before the price is sent that no other plan is published at this tier, so a
+                // plan published meanwhile keeps its price, and a draft never prices a tier another plan sells.
                 await prices.set(creator, draft, cents, { traceparent });
             } catch (e) { asDraft(e, 'its price was not set', 'Set its price, then publish it.'); }
             priced = true;
