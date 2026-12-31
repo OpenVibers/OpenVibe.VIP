@@ -53,6 +53,18 @@ function paymentsNote(pay, answered) {
     return `<div class="payments-note"><p>${answered ? 'Joining is closed for now: OpenVibe.Billing is not taking payments yet.' : 'Joining is closed for now: OpenVibe.Billing did not answer. Please try again later.'}</p></div>`;
 }
 
+/**
+ * Under the closed note: Vibes a person already has still pay for a membership (Billing allows spending them while it
+ * takes no money), so the one way in that still works is offered, and only that one. Offered only when `credit` is a
+ * configured provider and Billing answered: when Billing did not answer, nothing is offered.
+ */
+function vibesJoin({ creator, plan, viewer, token }) {
+    if (!viewer) return `<p><a class="button join-vibes-signin" href="/auth/login?next=${encodeURIComponent(creatorPath(creator))}">Sign in to join with Vibes you already have</a></p>`;
+    return `<form method="post" action="${creatorPath(creator)}/join" class="join join-vibes">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(plan.id)}"><input type="hidden" name="provider" value="credit">
+<label class="check"><input type="checkbox" name="auto_renew" value="1" checked> Renew automatically</label>
+<button type="submit">Join with Vibes you already have</button></form>`;
+}
+
 function perkList(perks) {
     if (!perks || !perks.length) return '';
     return `<ul class="perks">${perks.map((p) => `<li><span class="perk-name">${esc(p.name)}</span>${p.where ? `: ${esc(p.where)}` : ''}</li>`).join('')}</ul>`;
@@ -285,7 +297,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
             : isOwner ? '<p class="muted">The plan you offer your members (you are not subscribed to it).</p>'
                 : member && member.status === 'active' ? ''
                     : !providers.length ? '<p class="muted">Joining through OpenVibe.Billing is not open yet.</p>'
-                    : !pay.open ? paymentsNote(pay, !!rates)
+                    : !pay.open ? paymentsNote(pay, !!rates) + (rates && providers.includes('credit') ? vibesJoin({ creator, plan: p, viewer, token }) : '')
                     : viewer
                         ? `<form method="post" action="${creatorPath(creator)}/join" class="join">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(p.id)}">
 <label>Pay with <select name="provider">${providers.map((x) => `<option value="${esc(x)}">${esc(x === 'credit' ? 'your Vibes credit' : x === 'powerchat' ? 'PowerChat' : x)}</option>`).join('')}</select></label>

@@ -46,7 +46,8 @@ const esc = (s) => s.replace(/'/g, '&#39;');
         for (const user of [fan, null]) {
             const html = await pageOf(user);
             assert.ok(html.includes(`<p class="payments-note-title">${esc(CLOSED.title)}</p><p>${esc(CLOSED.message)}</p>`), 'Billing\'s words, as Billing wrote them');
-            assert.doesNotMatch(html, /class="join"|name="provider"|Sign in to join|Join Club|notice-error/);
+            assert.doesNotMatch(html, /class="join"|<select name="provider">|>Sign in to join<|Join Club|notice-error/);
+            assert.match(html, /join with Vibes you already have/i, 'the one way in that still works (test/vibes-join-closed.test.js)');
             assert.match(html, /<b>\$5\.00<\/b> every 30 days/);
         }
         const c = await card();

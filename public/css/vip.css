@@ -56,6 +56,8 @@ details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
 .payments-note p { margin: 0; }
 .payments-note p + p { margin-top: 4px; }
 .payments-note-title { font-weight: 700; font-size: 1.05rem; }
+/* The Vibes join under the note: a full touch target. */
+form.join-vibes button, .join-vibes-signin { min-height: 44px; }
 .creator-list { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 .creator-list a { display: flex; align-items: center; gap: 12px; height: 100%; background: var(--vip-card); border: 1px solid var(--vip-border); border-radius: 10px; padding: 10px 14px; color: inherit; text-decoration: none; transition: border-color .15s; }
 .creator-list a:hover, .creator-list a:focus-visible { border-color: var(--vip-accent); }

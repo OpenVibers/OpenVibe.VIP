@@ -296,6 +296,8 @@ async function startBilling(network, clock) {
         }
         if (p === '/api/v1/subscriptions' && req.method === 'POST') {
             if (!need('billing.subscription.manage')) return undefined;
+            // subscribeGate: a promise that holds a Vibes payment back before it is taken, the way a slow Billing would.
+            if (state.subscribeGate) await state.subscribeGate;
             if (replay()) return undefined;
             if (state.frozen) return send(res, 503, { code: 'billing.frozen' });
             const member = body.subscriber.id; const creator = body.streamer.id;

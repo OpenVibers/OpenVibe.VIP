@@ -54,7 +54,22 @@ function billingProblem(err) {
 function createCheckout({ db, now, config, billing, creators, plans, entitlements, periods }) {
     const byId = async (id) => await db.prepare('SELECT * FROM vip_checkouts WHERE id = ?').get(id) || null;
 
-    async function start({ member, planId, provider, successUrl, cancelUrl, autoRenew = true, traceparent, assertion }) {
+    /**
+     * One join at a time per member. Billing takes a second Vibes payment for a running membership as an early renewal,
+     * so a double click (two checkouts, two keys) would pay two periods: the second waits for the first, then asks Billing
+     * again and finds the membership. VIP runs as one process, so a map here sees every join.
+     */
+    const joining = new Map();
+    function start(args) {
+        const k = String((args && args.member) || '');
+        const run = (joining.get(k) || Promise.resolve()).then(() => startNow(args));
+        const done = run.then(() => {}, () => {});
+        joining.set(k, done);
+        done.then(() => { if (joining.get(k) === done) joining.delete(k); });
+        return run;
+    }
+
+    async function startNow({ member, planId, provider, successUrl, cancelUrl, autoRenew = true, traceparent, assertion }) {
         const plan = await plans.byId(String(planId || ''));
         if (!plan || plan.status !== 'published') fail(404, 'vip.plan_not_found', 'no published plan with that id');
         if (!plan.billing_kind) fail(409, 'vip.checkout.unavailable', 'this plan is not sold through Billing yet');
