@@ -183,7 +183,10 @@ The three Events subscriptions exist.
   chosen, and hands off: `provider: credit` → Billing `POST /subscriptions` (paid from Vibes credit,
   membership starts at once); any other provider → Billing `POST /intents` (kind subscription),
   returning Billing's `checkout_url` or PowerChat `checkout_ref`. The membership starts when Billing's
-  settlement event arrives. Idempotency keys come from VIP's ids (`vip:checkout:<id>`).
+  settlement event arrives. Idempotency keys come from VIP's ids (`vip:checkout:<id>`). One join runs at a
+  time per member, and a Vibes payment Billing never answered (a timeout, a lost reply, a 5xx) is not
+  "nothing was charged" but 503 `vip.checkout.unconfirmed`: for 15 minutes the member's next join to that
+  creator retries it under its key and asks Billing again, so it is taken once, never twice.
 - PowerChat: Billing answers with a `checkout_ref` (`pcsub:<intent>`, routed through the site) and no URL, and VIP
   builds the link from `VIP_POWERCHAT_LINK_TEMPLATE` (`{ref}`, `{cents}`). Production sets it since 2026-10-17 to
   PowerChat's canonical tip link on the site's PowerChat account, as OpenVibe.Live builds it

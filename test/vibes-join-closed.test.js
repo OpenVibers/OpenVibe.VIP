@@ -111,5 +111,92 @@ const VIBES = /class="join join-vibes"|Vibes you already have/;
         }
     });
 
-    await run().finally(async () => { await t.close(); await t2.close(); });
+    // Billing slower than VIP waits: the first click's answer is lost to the timeout while Billing still takes the Vibes.
+    const t3 = await boot({ env: { VIP_BILLING_TIMEOUT_MS: '150' } });
+    test('Billing slower than the timeout: a second click retries the first payment, it does not pay again', async () => {
+        const c = t3.network.newUser('abe', { role: 'streamer' });
+        const p3 = (await t3.call('POST', '/api/v1/plans', { user: c, body: { name: 'Club', publish: true } })).json.plan;
+        t3.billing.state.payments = { ...CLOSED };
+        t3.clock.advance(t3.config.billing.ratesTtlMs + 1);
+        const fan3 = t3.network.newUser('bea');
+        t3.billing.state.credit.set(fan3.subject, 1000);
+        const html = (await t3.page(`/@${c.username}`, { user: fan3 })).text;
+        const click = (renew) => t3.page(`/u/${c.subject}/join`, { user: fan3, method: 'POST', form: { _csrf: t3.csrf(html), plan_id: p3.id, provider: 'credit', ...(renew ? { auto_renew: '1' } : {}) } });
+        const keys = [];
+        let arrived2;
+        const second = new Promise((r) => { arrived2 = r; });
+        t3.billing.state.onSubscribe = (body, key) => { keys.push(key); if (keys.length === 2) arrived2(); };
+        let release;
+        t3.billing.state.subscribeGate = new Promise((r) => { release = r; });
+        let b;
+        try {
+            const a = await click(true);
+            assert.strictEqual(a.status, 303);
+            const said = new URL(a.location, t3.base).searchParams.get('error') || '';
+            assert.doesNotMatch(said, /nothing was charged/i, 'Billing may have taken it: never "nothing was charged"');
+            // The second click also changed its mind about renewing: Billing holds the first payment under that key.
+            b = click(false);
+            await second;
+        } finally { release(); t3.billing.state.subscribeGate = null; t3.billing.state.onSubscribe = null; }
+        const res = await b;
+        assert.strictEqual(t3.billing.state.credit.get(fan3.subject), 500, 'one period paid');
+        assert.strictEqual(keys[0], keys[1], 'the retry carries the first payment\'s key');
+        const to = new URL(res.location, t3.base);
+        assert.strictEqual(to.pathname, '/me', res.location);
+        assert.match(to.searchParams.get('ok') || '', /you are now a member/);
+    });
+
+    test('a reply lost after Billing took the Vibes: the person is not told nothing was charged, and the retry finds the membership', async () => {
+        const c = t3.network.newUser('cal', { role: 'streamer' });
+        const p3 = (await t3.call('POST', '/api/v1/plans', { user: c, body: { name: 'Club', publish: true } })).json.plan;
+        const fan4 = t3.network.newUser('dee');
+        t3.billing.state.credit.set(fan4.subject, 1000);
+        const html = (await t3.page(`/@${c.username}`, { user: fan4 })).text;
+        const click = (renew) => t3.page(`/u/${c.subject}/join`, { user: fan4, method: 'POST', form: { _csrf: t3.csrf(html), plan_id: p3.id, provider: 'credit', ...(renew ? { auto_renew: '1' } : {}) } });
+        t3.billing.state.loseSubscribeReply = true;
+        const a = await click(true);
+        assert.match(new URL(a.location, t3.base).searchParams.get('error') || '', /did not confirm this payment/);
+        assert.strictEqual(t3.billing.state.credit.get(fan4.subject), 500, 'Billing took it');
+        const b = await click(true);
+        assert.match(new URL(b.location, t3.base).searchParams.get('error') || '', /already a member/, b.location);
+        assert.strictEqual(t3.billing.state.credit.get(fan4.subject), 500, 'one period paid');
+    });
+
+    test('the API too: a lost reply is "not confirmed", and the retry pays nothing more', async () => {
+        const c = t3.network.newUser('gus', { role: 'streamer' });
+        const p3 = (await t3.call('POST', '/api/v1/plans', { user: c, body: { name: 'Club', publish: true } })).json.plan;
+        const fan6 = t3.network.newUser('hal');
+        t3.billing.state.credit.set(fan6.subject, 1000);
+        const body = { plan_id: p3.id, provider: 'credit' };
+        t3.billing.state.loseSubscribeReply = true;
+        const a = await t3.call('POST', '/api/v1/checkout', { user: fan6, body });
+        assert.strictEqual(a.status, 503, a.text);
+        assert.strictEqual(a.json.code, 'vip.checkout.unconfirmed');
+        const b = await t3.call('POST', '/api/v1/checkout', { user: fan6, body });
+        assert.strictEqual(b.json.code, 'vip.already_member', b.text);
+        assert.strictEqual(t3.billing.state.credit.get(fan6.subject), 500, 'one period paid');
+    });
+
+    test('refunded before the retry: the old answer replayed for its key grants nothing', async () => {
+        const c = t3.network.newUser('eli', { role: 'streamer' });
+        const p3 = (await t3.call('POST', '/api/v1/plans', { user: c, body: { name: 'Club', publish: true } })).json.plan;
+        const fan5 = t3.network.newUser('fay');
+        t3.billing.state.credit.set(fan5.subject, 1000);
+        const html = (await t3.page(`/@${c.username}`, { user: fan5 })).text;
+        const click = () => t3.page(`/u/${c.subject}/join`, { user: fan5, method: 'POST', form: { _csrf: t3.csrf(html), plan_id: p3.id, provider: 'credit', auto_renew: '1' } });
+        t3.billing.state.loseSubscribeReply = true;
+        await click();
+        t3.billing.refund(fan5.subject, c.subject);
+        const b = await click();
+        assert.match(new URL(b.location, t3.base).searchParams.get('error') || '', /already settled your earlier payment/, b.location);
+        assert.strictEqual(t3.billing.state.credit.get(fan5.subject), 500, 'nothing more taken');
+        const ent = await t3.domain.entitlements.check(fan5.subject, c.subject, { mode: 'projection' });
+        assert.notStrictEqual(ent.status, 'active', 'no access from a refunded payment');
+        // The next join is a new payment, under a new key.
+        const n = await click();
+        assert.match(new URL(n.location, t3.base).searchParams.get('ok') || '', /you are now a member/, n.location);
+        assert.strictEqual(t3.billing.state.credit.get(fan5.subject), 0);
+    });
+
+    await run().finally(async () => { await t.close(); await t2.close(); await t3.close(); });
 })();

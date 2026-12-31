@@ -51,6 +51,12 @@ function billingProblem(err) {
     fail(503, 'vip.billing_unavailable', 'Billing is not answering right now; nothing was charged');
 }
 
+/** How long a Vibes payment Billing never answered may still land there: within it, the next join retries it under its key. */
+const UNANSWERED_MS = 15 * 60_000;
+
+/** Billing may have taken it: no answer (a timeout, a lost connection) or a 5xx, other than its own frozen refusal. */
+const unanswered = (e) => e instanceof BillingCallError && (e.status == null || (e.status >= 500 && e.code !== 'billing.frozen'));
+
 function createCheckout({ db, now, config, billing, creators, plans, entitlements, periods }) {
     const byId = async (id) => await db.prepare('SELECT * FROM vip_checkouts WHERE id = ?').get(id) || null;
 
@@ -89,21 +95,52 @@ function createCheckout({ db, now, config, billing, creators, plans, entitlement
         }
 
         const at = iso(now());
-        const id = prefixedId('vco', now());
-        await db.prepare(`INSERT INTO vip_checkouts (id, member_subject, creator_id, plan_id, plan_version_id, provider, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'created', ?, ?)`).run(id, member, creator.id, plan.id, plan.current_version_id, p, at, at);
+        // A Vibes payment of this member to this creator that Billing never answered (a timeout, a lost reply, a 5xx, an
+        // answer VIP could not read or write) may still be taken, after VIP stopped waiting. The retry carries its key, so
+        // Billing replays it or takes it once; a new key would pay a second period (Billing takes it as an early renewal).
+        const open = p === 'credit' ? await db.prepare(`SELECT id FROM vip_checkouts WHERE member_subject = ? AND creator_id = ? AND provider = 'credit'
+            AND status = 'created' AND created_at >= ? ORDER BY created_at DESC, id DESC LIMIT 1`).get(member, creator.id, iso(now() - UNANSWERED_MS)) : null;
+        const id = open ? open.id : prefixedId('vco', now());
+        if (open) {
+            await db.prepare('UPDATE vip_checkouts SET plan_id = ?, plan_version_id = ?, updated_at = ? WHERE id = ?').run(plan.id, plan.current_version_id, at, id);
+        } else {
+            await db.prepare(`INSERT INTO vip_checkouts (id, member_subject, creator_id, plan_id, plan_version_id, provider, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'created', ?, ?)`).run(id, member, creator.id, plan.id, plan.current_version_id, p, at, at);
+        }
         const mark = async (fields) => {
             const cols = Object.keys(fields);
             await db.prepare(`UPDATE vip_checkouts SET ${cols.map((c) => `${c} = @${c}`).join(', ')}, updated_at = @updated_at WHERE id = @id`).run({ ...fields, updated_at: iso(now()), id });
         };
 
         if (p === 'credit') {
+            // Not answered: the row stays 'created' (open above), and the person is never told nothing was charged.
+            const unconfirmed = async (why) => {
+                await mark({ error: String(why).slice(0, 200) });
+                fail(503, 'vip.checkout.unconfirmed', 'OpenVibe.Billing did not confirm this payment in time. Try again: the same payment is retried, never taken twice.');
+            };
             let out;
+            let taken = false;
             try {
                 out = await billing.subscribeWithCredit({ subscriber: member, creator: creator.subject, tier: Number(plan.billing_tier) || 1, autoRenew, key: `vip:checkout:${id}`, traceparent, assertion });
-            } catch (e) { await mark({ status: 'failed', error: String(e.code || e.message).slice(0, 200) }); billingProblem(e); }
+            } catch (e) {
+                if (unanswered(e)) await unconfirmed(e.code || e.message);
+                // Billing holds an answer for this key with other terms (a renewal choice changed since): it took the earlier payment.
+                if (open && e instanceof BillingCallError && e.code === 'idempotency.key_reused') taken = true;
+                else { await mark({ status: 'failed', error: String(e.code || e.message).slice(0, 200) }); billingProblem(e); }
+            }
+            if (!taken && (!out || typeof out !== 'object')) await unconfirmed('unreadable answer');
+            out = taken ? {} : out;
             const sub = out.subscription || {};
-            const ent = out.entitlement || {};
+            let ent = out.entitlement || {};
+            if (open) {
+                // A retried key may be answered with the first payment as it was then (since refunded, say): ask Billing now.
+                try { ent = await billing.entitlement(member, creator.subject, { assertion }) || {}; } catch (e) { if (e instanceof BillingCallError) await unconfirmed(e.code || e.message); throw e; }
+                if (!ent.active) {
+                    await mark({ status: 'failed', error: 'retried payment not active' });
+                    fail(409, 'vip.checkout.settled', 'OpenVibe.Billing already settled your earlier payment and nothing more was taken. Please join again.');
+                }
+                if (ent.subscription && !sub.id) Object.assign(sub, ent.subscription);
+            }
             await mark({ status: 'paid', billing_subscription_id: sub.id || null });
             // The projection and the charge that paid the first period land together (the event may come before or after).
             await db.tx(async () => {
