@@ -231,12 +231,14 @@ function postsSection(posts) {
         const tiers = p.tiers.length ? p.tiers.map((t) => `Tier ${t}`).join(', ') : 'a tier';
         const meta = `<p class="muted small">${esc(tiers)}${p.published_at ? ` · ${fmtDate(p.published_at)}` : ''}</p>`;
         const image = p.image && p.image.url ? `<p><img src="${esc(p.image.url)}" alt="" style="max-width:100%;height:auto"></p>` : '';
-        // A locked post: the line, and a way in only when a tier that reads it can be joined. A button
-        // that leads nowhere is worse than no button.
+        // A locked post: the line, and a way in only when a tier that reads it can be joined. While payments
+        // are closed the plan is still there to read, so the post points at it as "See the plan", never "Become a
+        // member". A button that leads nowhere is worse than no button.
+        const way = p.join_url ? `<p><a class="button" href="${esc(p.join_url)}">Become a member</a></p>`
+            : p.plan_url ? `<p><a class="button button-quiet" href="${esc(p.plan_url)}">See the plan</a></p>` : '';
         const body = p.unlocked
             ? `<div class="post-body">${p.body_html}</div>`
-            : `<p class="muted">${lockGlyph}This post is for the members of ${esc(tiers)}${p.join_url ? '.' : ', which is not open to join yet.'}</p>`
-                + (p.join_url ? `<p><a class="button" href="${esc(p.join_url)}">Become a member</a></p>` : '');
+            : `<p class="muted">${lockGlyph}This post is for the members of ${esc(tiers)}${way ? '.' : ', which is not open to join yet.'}</p>` + way;
         return `<article class="card post"><h3>${esc(p.title)}</h3>${meta}${image}${body}</article>`;
     }).join('');
     return `<section class="posts" aria-labelledby="posts-h"><h2 id="posts-h">Members-only posts</h2>

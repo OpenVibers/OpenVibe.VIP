@@ -464,15 +464,20 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
             const charge = list.some((p) => p.purchasable) ? await rates() : null;
             // Whether anyone can join now, the same answer as the card's joining_open: a way to pay, and Billing taking money.
             const joinable = config.billing.providers.length > 0 && paymentsFrom(charge).open;
+            // Billing not taking money (or not answering) while there is a way to pay: the plan is still there to read,
+            // with Billing's note in place of the form, so a locked post points at it as "See the plan".
+            const paymentsClosed = config.billing.providers.length > 0 && !joinable;
             // The posts: the title and the tier are public, the text only for a member of that tier.
             const posts = [];
             for (const row of await domain.posts.rows({ creatorId: c.id })) {
                 const tiers = domain.posts.tiersOf(row);
-                // The plan that opens this post: the cheapest tier that reads it and can be joined (a tier
-                // above it reads it too). When no such plan can be joined, the post offers no way in — a
-                // primary button must never lead to a dead end.
+                // The plan that opens this post: the cheapest tier that reads it and is sold (a tier above it
+                // reads it too). Open, the post offers "Become a member"; while payments are closed only
+                // "See the plan", never a join. With no such plan the post offers no way in — a button must
+                // never lead to a dead end.
                 const needed = tiers.length ? Math.min(...tiers) : null;
-                const target = needed == null || !joinable ? null : list.filter((p) => p.purchasable && p.tier && p.tier >= needed).sort((a, b) => a.tier - b.tier)[0];
+                const target = needed == null || !(joinable || paymentsClosed) ? null : list.filter((p) => p.purchasable && p.tier && p.tier >= needed).sort((a, b) => a.tier - b.tier)[0];
+                const targetUrl = target ? `${creatorPath(c)}#plan-${encodeURIComponent(target.slug)}` : null;
                 const access = isOwner
                     ? { unlocked: true }
                     : await domain.posts.access({
@@ -483,7 +488,8 @@ function createWebRoutes({ domain, config, layout, userAuth, liveNow, serveLegac
                     id: row.id, title: row.title, tiers, published_at: row.published_at,
                     image: row.image_id ? { id: row.image_id, url: row.image_url } : null,
                     unlocked: !!access.unlocked, body_html: access.unlocked ? row.body_html : null,
-                    join_url: target ? `${creatorPath(c)}#plan-${encodeURIComponent(target.slug)}` : null,
+                    join_url: joinable ? targetUrl : null,
+                    plan_url: joinable ? null : targetUrl,
                 });
             }
             send(res, 200, {
