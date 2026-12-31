@@ -211,8 +211,10 @@ the body is served only after that check. So:
 A locked post offers a way in only when a tier that reads it can be joined: the "Become a member" button
 points at the cheapest such plan. When none can be joined (the plan has no price yet, or is not sold
 through Billing), the post says so — "This post is for the members of Tier 2, which is not open to join
-yet." — and offers no button, because a primary button must never lead to a dead end. The line carries
-the shared lock glyph.
+yet." — and offers no button, because a primary button must never lead to a dead end. While payments
+are closed at Billing (or Billing does not answer), the post says "This post is for the members of Tier 2."
+and offers a quieter "See the plan" button to the same plan, where Billing's note stands in place of the
+form; it never says "Become a member" then. The line carries the shared lock glyph.
 
 The creator reads their own posts (on their page and on the dashboard). Staff hide any creator's post,
 the way they manage network plans; a creator may hide their own, but cannot bring back a post staff

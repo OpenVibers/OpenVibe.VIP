@@ -153,26 +153,37 @@ const esc = (s) => s.replace(/'/g, '&#39;');
         assert.deepStrictEqual(paymentsFrom({ payments: { ...CLOSED, extra: 1 } }), CLOSED);
     });
 
-    test('a members-only post offers no "Become a member" while joining is closed', async () => {
+    test('a members-only post shows "See the plan" in place of "Become a member" while joining is closed', async () => {
         const d = await t.page('/dashboard', { user: creator });
         const w = await t.page('/dashboard/posts', { user: creator, method: 'POST', form: { title: 'Studio notes', body: 'The mix.', tiers: '1', _csrf: t.csrf(d.text) } });
         assert.strictEqual(w.status, 303, w.text.slice(0, 200));
+        const toPlan = `href="/u/${creator.subject}#plan-${encodeURIComponent(plan.slug)}"`;
         t.billing.state.payments = { open: true };
         t.clock.advance(ttl + 1);
-        for (const user of [fan, null]) assert.match(await pageOf(user), /Become a member/, 'open: the post leads to the plan');
+        for (const user of [fan, null]) {
+            const html = await pageOf(user);
+            assert.ok(html.includes(`<a class="button" ${toPlan}>Become a member</a>`), 'open: the post leads to the plan to join');
+            assert.doesNotMatch(html, /See the plan</);
+        }
         try {
-            t.billing.state.payments = { ...CLOSED };
-            t.clock.advance(ttl + 1);
-            for (const user of [fan, null]) {
-                const html = await pageOf(user);
-                assert.match(html, /Studio notes/);
-                assert.doesNotMatch(html, /Become a member/, 'no button that leads to the closed note');
-                assert.match(html, /which is not open to join yet/);
+            for (const closed of [{ ...CLOSED }, 'down']) {
+                if (closed === 'down') t.billing.state.down = true; else t.billing.state.payments = closed;
+                t.clock.advance(ttl + 1);
+                for (const user of [fan, null]) {
+                    const html = await pageOf(user);
+                    assert.match(html, /Studio notes/);
+                    assert.doesNotMatch(html, /Become a member/, `${closed === 'down' ? 'Billing silent' : 'closed'}: nothing says join`);
+                    assert.ok(html.includes(`<a class="button button-quiet" ${toPlan}>See the plan</a>`), 'the post leads to the plan and its note');
+                    assert.ok(html.includes('This post is for the members of Tier 1.</p>'));
+                    assert.doesNotMatch(html, /which is not open to join yet|The mix\./);
+                }
             }
         } finally {
+            t.billing.state.down = false;
             t.billing.state.payments = { open: true };
             t.clock.advance(ttl + 1);
         }
+        assert.match(await pageOf(fan), /Become a member/, 'open again: the join comes back by itself');
     });
 
     test('a refusal is closed even when the words it carries say open', async () => {
