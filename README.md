@@ -183,7 +183,10 @@ The three Events subscriptions exist.
   chosen, and hands off: `provider: credit` → Billing `POST /subscriptions` (paid from Vibes credit,
   membership starts at once); any other provider → Billing `POST /intents` (kind subscription),
   returning Billing's `checkout_url` or PowerChat `checkout_ref`. The membership starts when Billing's
-  settlement event arrives. Idempotency keys come from VIP's ids (`vip:checkout:<id>`).
+  settlement event arrives. Idempotency keys come from VIP's ids (`vip:checkout:<id>`). One join runs at a
+  time per member, and a Vibes payment Billing never answered (a timeout, a lost reply, a 5xx) is not
+  "nothing was charged" but 503 `vip.checkout.unconfirmed`: for 15 minutes the member's next join to that
+  creator retries it under its key and asks Billing again, so it is taken once, never twice.
 - PowerChat: Billing answers with a `checkout_ref` (`pcsub:<intent>`, routed through the site) and no URL, and VIP
   builds the link from `VIP_POWERCHAT_LINK_TEMPLATE` (`{ref}`, `{cents}`). Production sets it since 2026-10-17 to
   PowerChat's canonical tip link on the site's PowerChat account, as OpenVibe.Live builds it
@@ -211,8 +214,10 @@ the body is served only after that check. So:
 A locked post offers a way in only when a tier that reads it can be joined: the "Become a member" button
 points at the cheapest such plan. When none can be joined (the plan has no price yet, or is not sold
 through Billing), the post says so — "This post is for the members of Tier 2, which is not open to join
-yet." — and offers no button, because a primary button must never lead to a dead end. The line carries
-the shared lock glyph.
+yet." — and offers no button, because a primary button must never lead to a dead end. While payments
+are closed at Billing (or Billing does not answer), the post says "This post is for the members of Tier 2."
+and offers a quieter "See the plan" button to the same plan, where Billing's note stands in place of the
+form; it never says "Become a member" then. The line carries the shared lock glyph.
 
 The creator reads their own posts (on their page and on the dashboard). Staff hide any creator's post,
 the way they manage network plans; a creator may hide their own, but cannot bring back a post staff
@@ -537,7 +542,7 @@ A placeholder is never counted as an implemented service.
 Part of the [OpenVibe network](https://openvibe.network). Built in the open by [OpenVibers](https://github.com/OpenVibers).
 
 <!-- versions:start -->
-- openvibe-contracts: v0.521.0
+- openvibe-contracts: v0.522.0
 - openvibe-sdk: v0.266.0
 - openvibe-shared: v4.590.0
 <!-- versions:end -->

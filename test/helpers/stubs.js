@@ -296,6 +296,13 @@ async function startBilling(network, clock) {
         }
         if (p === '/api/v1/subscriptions' && req.method === 'POST') {
             if (!need('billing.subscription.manage')) return undefined;
+            // subscribeGate: a promise that holds a Vibes payment back before it is taken, the way a slow Billing would.
+            // onSubscribe: told of each Vibes payment as it arrives, before the gate (a test waits on it, never on a timer).
+            if (state.onSubscribe) state.onSubscribe(body, req.headers['idempotency-key'] || null);
+            if (state.subscribeGate) await state.subscribeGate;
+            // Billing's rule (server/api/idempotency.js): the same key with another request is refused, 422 idempotency.key_reused.
+            const kept = idem.get(req.headers['idempotency-key']);
+            if (kept && kept.raw !== undefined && kept.raw !== raw) return send(res, 422, { code: 'idempotency.key_reused' });
             if (replay()) return undefined;
             if (state.frozen) return send(res, 503, { code: 'billing.frozen' });
             const member = body.subscriber.id; const creator = body.streamer.id;
@@ -310,7 +317,12 @@ async function startBilling(network, clock) {
             state.credit.set(member, credit - price);
             const out = pay(member, creator, { autoRenew: body.auto_renew !== false, tier, priceCents: price });
             state.lastEvents = out.events;
-            return store(201, { subscription: present(out.sub), entitlement: entitlement(member, creator), transaction: { id: out.txn } });
+            const answer = { subscription: present(out.sub), entitlement: entitlement(member, creator), transaction: { id: out.txn } };
+            // loseSubscribeReply: the Vibes are taken and the answer kept for the key, but the reply never reaches VIP.
+            if (state.loseSubscribeReply) { state.loseSubscribeReply = false; idem.set(req.headers['idempotency-key'], { status: 201, body: answer, raw }); return res.destroy(); }
+            store(201, answer);
+            if (req.headers['idempotency-key']) idem.get(req.headers['idempotency-key']).raw = raw;
+            return undefined;
         }
         let m = p.match(/^\/api\/v1\/subscriptions\/([^/]+)\/cancel$/);
         if (m && req.method === 'POST') {

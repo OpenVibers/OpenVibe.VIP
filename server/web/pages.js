@@ -61,6 +61,19 @@ function paymentsNote(pay, answered) {
         : `<p>${answered ? 'Joining is closed for now: OpenVibe.Billing is not taking payments yet.' : 'Joining is closed for now: OpenVibe.Billing did not answer. Please try again later.'}</p>`}</div>`;
 }
 
+/**
+ * Under the closed note (in each plan, under its "Joining is closed for now."): Vibes a person already has still pay for a
+ * membership (Billing allows spending them while it takes no money), so the one way in that still works is offered, and
+ * only that one. Offered only when `credit` is a configured provider and Billing answered: when Billing did not answer,
+ * nothing is offered.
+ */
+function vibesJoin({ creator, plan, viewer, token }) {
+    if (!viewer) return `<p><a class="button join-vibes-signin" href="/auth/login?next=${encodeURIComponent(creatorPath(creator))}">Sign in to join with Vibes you already have</a></p>`;
+    return `<form method="post" action="${creatorPath(creator)}/join" class="join join-vibes">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(plan.id)}"><input type="hidden" name="provider" value="credit">
+<label class="check"><input type="checkbox" name="auto_renew" value="1" checked> Renew automatically</label>
+<button type="submit">Join with Vibes you already have</button></form>`;
+}
+
 function perkList(perks) {
     if (!perks || !perks.length) return '';
     return `<ul class="perks">${perks.map((p) => `<li><span class="perk-name">${esc(p.name)}</span>${p.where ? `: ${esc(p.where)}` : ''}</li>`).join('')}</ul>`;
@@ -227,12 +240,14 @@ function postsSection(posts) {
         const tiers = p.tiers.length ? p.tiers.map((t) => `Tier ${t}`).join(', ') : 'a tier';
         const meta = `<p class="muted small">${esc(tiers)}${p.published_at ? ` · ${fmtDate(p.published_at)}` : ''}</p>`;
         const image = p.image && p.image.url ? `<p><img src="${esc(p.image.url)}" alt="" style="max-width:100%;height:auto"></p>` : '';
-        // A locked post: the line, and a way in only when a tier that reads it can be joined. A button
-        // that leads nowhere is worse than no button.
+        // A locked post: the line, and a way in only when a tier that reads it can be joined. While payments
+        // are closed the plan is still there to read, so the post points at it as "See the plan", never "Become a
+        // member". A button that leads nowhere is worse than no button.
+        const way = p.join_url ? `<p><a class="button" href="${esc(p.join_url)}">Become a member</a></p>`
+            : p.plan_url ? `<p><a class="button button-quiet" href="${esc(p.plan_url)}">See the plan</a></p>` : '';
         const body = p.unlocked
             ? `<div class="post-body">${p.body_html}</div>`
-            : `<p class="muted">${lockGlyph}This post is for the members of ${esc(tiers)}${p.join_url ? '.' : ', which is not open to join yet.'}</p>`
-                + (p.join_url ? `<p><a class="button" href="${esc(p.join_url)}">Become a member</a></p>` : '');
+            : `<p class="muted">${lockGlyph}This post is for the members of ${esc(tiers)}${way ? '.' : ', which is not open to join yet.'}</p>` + way;
         return `<article class="card post"><h3>${esc(p.title)}</h3>${meta}${image}${body}</article>`;
     }).join('');
     return `<section class="posts" aria-labelledby="posts-h"><h2 id="posts-h">Members-only posts</h2>
@@ -294,7 +309,8 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
             : isOwner ? '<p class="muted">The plan you offer your members (you are not subscribed to it).</p>'
                 : member && member.status === 'active' ? ''
                     : !providers.length ? '<p class="muted">Joining through OpenVibe.Billing is not open yet.</p>'
-                    : !pay.open ? ((closed = true), '<p class="muted">Joining is closed for now.</p>')
+                    // Closed: Billing's note once above the plans; each plan says so, and offers the Vibes join under it when it can.
+                    : !pay.open ? ((closed = true), '<p class="muted">Joining is closed for now.</p>' + (rates && providers.includes('credit') ? vibesJoin({ creator, plan: p, viewer, token }) : ''))
                     : viewer
                         ? `<form method="post" action="${creatorPath(creator)}/join" class="join">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(p.id)}">
 <label>Pay with <select name="provider">${providers.map((x) => `<option value="${esc(x)}">${esc(x === 'credit' ? 'your Vibes credit' : x === 'powerchat' ? 'PowerChat' : x)}</option>`).join('')}</select></label>

@@ -1,7 +1,8 @@
 'use strict';
 // Payments closed, in a real browser at 390 and 1280 px, dark and light: a creator page with two plans shows Shared's
 // payments note (openvibe-shared/ov-payments-note, Shared #1012) once above the plans, with Billing's words and an h2
-// under the page's h1, its two links a finger's size and inside the page, readable, no sideways scroll, no join form.
+// under the page's h1, its two links a finger's size and inside the page, readable, no sideways scroll, no payment form:
+// only each plan's "Join with Vibes you already have" (main #586), a finger's size.
 // Billing not answering: Shared's own "we can't check" note, nothing said to be switched off. Open: the forms are back,
 // no note. Without JavaScript the server's words stay where the note goes.
 const assert = require('assert');
@@ -36,7 +37,8 @@ const MEASURE = `(() => {
         text: note ? [...note.querySelectorAll('h2, h3, p')].map((x) => x.innerText.trim()).join(' ') : null,
         shared: !!(note && note.querySelector('.ov-paynote')), styled: !!(note && note.querySelector('.ov-paynote') && getComputedStyle(note.querySelector('.ov-paynote')).display === 'grid'),
         off: note ? [...note.querySelectorAll('.ov-paynote-off li')].map((x) => x.innerText.trim()) : null,
-        forms: document.querySelectorAll('form.join').length,
+        forms: document.querySelectorAll('form.join:not(.join-vibes)').length,
+        vibes: [...document.querySelectorAll('form.join-vibes button')].map((x) => x.getBoundingClientRect().height),
         shut: [...document.querySelectorAll('.plan p.muted')].filter((x) => x.innerText.trim() === 'Joining is closed for now.').length,
         wide: document.documentElement.scrollWidth - window.innerWidth,
         mode: document.documentElement.getAttribute('data-theme-mode') || 'dark',
@@ -88,18 +90,19 @@ const MEASURE = `(() => {
                 assert.strictEqual(closed.m.heading, 'h2', `${closed.where}: a heading under the page's h1`);
                 assert.deepStrictEqual(closed.m.off, ['Cards', 'PayPal', 'Crypto'], `${closed.where}: what is switched off`);
                 assert.deepStrictEqual(closed.m.links.map((l) => l.text), ['Read the code', 'Report a bug'], `${closed.where}: the note's two links`);
-                assert.ok(closed.m.forms === 0 && closed.m.shut === 2, `${closed.where}: no join form, each plan says it is closed`);
+                assert.ok(closed.m.forms === 0 && closed.m.shut === 2, `${closed.where}: no payment form, each plan says it is closed`);
+                assert.ok(closed.m.vibes.length === 2 && closed.m.vibes.every((x) => x >= 44), `${closed.where}: each plan's Vibes join, a finger's size: ${closed.m.vibes}`);
 
                 turn({ open: true }, { down: true });
                 const away = await look('billing-away', width, theme);
                 assert.ok(away.m.shared, `${away.where}: Shared's note`);
                 assert.strictEqual(away.m.text, UNKNOWN, `${away.where}: Shared's own words when Billing sent none`);
                 assert.deepStrictEqual(away.m.off, [], `${away.where}: nothing said to be switched off`);
-                assert.strictEqual(away.m.forms, 0, `${away.where}: no join form`);
+                assert.ok(away.m.forms === 0 && away.m.vibes.length === 0, `${away.where}: no join form, no Vibes join`);
 
                 turn({ open: true });
                 const open = await look('open', width, theme);
-                assert.ok(open.m.count === 0 && open.m.forms === 2, `${open.where}: both forms are back, no note`);
+                assert.ok(open.m.count === 0 && open.m.forms === 2 && open.m.vibes.length === 0, `${open.where}: both forms are back, no note`);
             }
         }
         // Without JavaScript the server's words stay where the note goes.
