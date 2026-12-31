@@ -45,7 +45,11 @@ const esc = (s) => s.replace(/'/g, '&#39;');
         t.clock.advance(ttl + 1);
         for (const user of [fan, null]) {
             const html = await pageOf(user);
-            assert.ok(html.includes(`<p class="payments-note-title">${esc(CLOSED.title)}</p><p>${esc(CLOSED.message)}</p>`), 'Billing\'s words, as Billing wrote them');
+            assert.ok(html.includes(`<div class="card payments-note" role="note" data-payments="closed" data-heading="h2" data-title="${esc(CLOSED.title)}" data-message="${esc(CLOSED.message)}"><p class="payments-note-title">${esc(CLOSED.title)}</p><p>${esc(CLOSED.message)}</p></div>`), 'Billing\'s words, as Billing wrote them, for Shared\'s note too');
+            assert.strictEqual(html.match(/data-payments="closed"/g).length, 1, 'one note above the plans');
+            assert.match(html, /<p class="muted">Joining is closed for now\.<\/p>/, 'the plan says it cannot be joined now');
+            assert.match(html, /ov-payments-note\.css\?v=[0-9a-f]+" data-ov-payments-note>/, 'Shared\'s look, from this site\'s pinned copy');
+            assert.match(html, /<script src="\/shared\/ov-payments-note\.js\?v=[0-9a-f]+" defer><\/script>\s*<script src="\/js\/vip\.[^"]*" defer>/, 'Shared\'s note before vip.js');
             assert.doesNotMatch(html, /class="join"|name="provider"|Sign in to join|Join Club|notice-error/);
             assert.match(html, /<b>\$5\.00<\/b> every 30 days/);
         }
@@ -120,7 +124,7 @@ const esc = (s) => s.replace(/'/g, '&#39;');
         try {
             for (const user of [fan, null]) {
                 const html = await pageOf(user);
-                assert.match(html, /<div class="payments-note"><p>Joining is closed for now: OpenVibe\.Billing did not answer\. Please try again later\.<\/p><\/div>/);
+                assert.match(html, /<div class="card payments-note" role="note" data-payments="closed" data-heading="h2"><p>Joining is closed for now: OpenVibe\.Billing did not answer\. Please try again later\.<\/p><\/div>/, 'no words Billing did not send');
                 assert.doesNotMatch(html, /class="join"|name="provider"|Sign in to join|not taking your money/);
             }
             assert.strictEqual((await card()).joining_open, false, 'no answer is not "open"');
@@ -139,7 +143,7 @@ const esc = (s) => s.replace(/'/g, '&#39;');
         t.billing.state.payments = { open: false };
         t.clock.advance(ttl + 1);
         const html = await pageOf(fan);
-        assert.match(html, /<div class="payments-note"><p>Joining is closed for now: OpenVibe\.Billing is not taking payments yet\.<\/p><\/div>/);
+        assert.match(html, /<div class="card payments-note" role="note" data-payments="closed" data-heading="h2"><p>Joining is closed for now: OpenVibe\.Billing is not taking payments yet\.<\/p><\/div>/);
         assert.doesNotMatch(html, /class="join"|did not answer/);
         t.billing.state.payments = { open: true };
         t.clock.advance(ttl + 1);

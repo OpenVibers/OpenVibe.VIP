@@ -47,10 +47,18 @@ function priceLine(rates, cents) {
     return `<p class="price"><b>${money(price)}</b>${days ? ` every ${esc(days)} days` : ''}, charged and renewed by OpenVibe.Billing.</p>`;
 }
 
-/** What a join screen shows while Billing takes no money: Billing's own two sentences, else plain words (no answer at all, or no words). */
+/**
+ * What a join screen shows while Billing takes no money, once above the plans: Billing's own two sentences, else plain
+ * words (no answer at all, or no words). Words only, so the page works without JavaScript. With it, public/js/vip.js
+ * draws Shared's note (openvibe-shared/ov-payments-note, loaded by web/layout.js on a page that has this) inside the box:
+ * with Billing's words when they are Billing's (data-title, data-message), else Shared's own "we can't check" note.
+ */
 function paymentsNote(pay, answered) {
-    if (pay.title && pay.message) return `<div class="payments-note"><p class="payments-note-title">${esc(pay.title)}</p><p>${esc(pay.message)}</p></div>`;
-    return `<div class="payments-note"><p>${answered ? 'Joining is closed for now: OpenVibe.Billing is not taking payments yet.' : 'Joining is closed for now: OpenVibe.Billing did not answer. Please try again later.'}</p></div>`;
+    const words = pay.title && pay.message;
+    const said = words ? ` data-title="${esc(pay.title)}" data-message="${esc(pay.message)}"` : '';
+    return `<div class="card payments-note" role="note" data-payments="closed" data-heading="h2"${said}>${words
+        ? `<p class="payments-note-title">${esc(pay.title)}</p><p>${esc(pay.message)}</p>`
+        : `<p>${answered ? 'Joining is closed for now: OpenVibe.Billing is not taking payments yet.' : 'Joining is closed for now: OpenVibe.Billing did not answer. Please try again later.'}</p>`}</div>`;
 }
 
 function perkList(perks) {
@@ -278,6 +286,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
     const periodDays = rates && rates.subscription ? Number(rates.subscription.period_days) : null;
     // Billing says whether it takes money now; the form comes back by itself the moment it does.
     const pay = paymentsFrom(rates);
+    let closed = false;   // a plan someone could join if Billing took money: the note goes once above the plans
     const planCards = plans.length ? plans.map((p) => {
         const v = p.current_version;
         const join = readOnly ? '' : !p.purchasable
@@ -285,7 +294,7 @@ ${member.membership && member.membership.plan_version ? `<p class="muted">You jo
             : isOwner ? '<p class="muted">The plan you offer your members (you are not subscribed to it).</p>'
                 : member && member.status === 'active' ? ''
                     : !providers.length ? '<p class="muted">Joining through OpenVibe.Billing is not open yet.</p>'
-                    : !pay.open ? paymentsNote(pay, !!rates)
+                    : !pay.open ? ((closed = true), '<p class="muted">Joining is closed for now.</p>')
                     : viewer
                         ? `<form method="post" action="${creatorPath(creator)}/join" class="join">${csrf(token)}<input type="hidden" name="plan_id" value="${esc(p.id)}">
 <label>Pay with <select name="provider">${providers.map((x) => `<option value="${esc(x)}">${esc(x === 'credit' ? 'your Vibes credit' : x === 'powerchat' ? 'PowerChat' : x)}</option>`).join('')}</select></label>
@@ -305,6 +314,7 @@ ${join}
 ${creator.bio ? `<p>${esc(creator.bio)}</p>` : ''}</section>
 ${notice(query)}
 ${readOnly ? '<p class="notice" role="status">Joining is temporarily unavailable while OpenVibe.Network checks are offline.</p>' : status}
+${closed ? paymentsNote(pay, !!rates) : ''}
 <section class="plans">${planCards}</section>
 ${postsSection(posts)}`;
 }
