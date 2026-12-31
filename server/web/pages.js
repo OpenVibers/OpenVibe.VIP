@@ -62,10 +62,10 @@ function paymentsNote(pay, answered) {
 }
 
 /**
- * Under the closed note (in each plan, under its "Joining is closed for now."): Vibes a person already has still pay for a
- * membership (Billing allows spending them while it takes no money), so the one way in that still works is offered, and
- * only that one. Offered only when `credit` is a configured provider and Billing answered: when Billing did not answer,
- * nothing is offered.
+ * Under the closed note: Vibes a person already has still pay for a membership (Billing allows spending them while it
+ * takes no money), so the one way in that still works is offered, and only that one. Offered only when `credit` is a
+ * configured provider and Billing answered: when Billing did not answer, nothing is offered.
+ * The note sits once above the plans; this goes in each plan, under its "Joining is closed for now.".
  */
 function vibesJoin({ creator, plan, viewer, token }) {
     if (!viewer) return `<p><a class="button join-vibes-signin" href="/auth/login?next=${encodeURIComponent(creatorPath(creator))}">Sign in to join with Vibes you already have</a></p>`;
