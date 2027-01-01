@@ -36,7 +36,7 @@ function billingProblem(err) {
     if (code === 'billing.payments_closed') {
         // A decision, not an outage: Billing's own sentence (it alone knows whether anything was charged), and its words.
         const body = err.body && typeof err.body === 'object' ? err.body : {};
-        const detail = typeof body.detail === 'string' && body.detail.trim() ? body.detail : 'OpenVibe.Billing is not taking payments right now.';
+        const detail = typeof body.detail === 'string' && body.detail.trim() ? body.detail : 'Payments are closed while OpenVibe is being built, so nothing was charged.';
         // A refusal is closed whatever its words say: an `open: true` carried inside it never reopens a page or answers open.
         const said = body.details && body.details.payments ? body.details.payments : body.payments;
         fail(409, 'vip.payments_closed', detail, { payments: paymentsFrom({ payments: { ...(said && typeof said === 'object' ? said : {}), open: false } }) });
