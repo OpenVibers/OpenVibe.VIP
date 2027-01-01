@@ -52,7 +52,7 @@ details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
 .pill-on { border-color: var(--vip-good); color: var(--vip-good); }
 .price b { font-size: 1.15rem; }
 /* While Billing takes no money: its words in place of the join form (theme colours only). */
-.payments-note { border: 1px solid var(--vip-accent); border-radius: 10px; padding: 12px 16px; margin: 10px 0; max-width: 520px; }
+/* Without JavaScript the words; with it, Shared's note (ov-payments-note.css) inside the same card. */
 .payments-note p { margin: 0; }
 .payments-note p + p { margin-top: 4px; }
 .payments-note-title { font-weight: 700; font-size: 1.05rem; }

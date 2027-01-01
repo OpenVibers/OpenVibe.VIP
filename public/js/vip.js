@@ -15,6 +15,20 @@
         }
         if (req) { req.addEventListener('change', sync); sync(); }
     }
-    document.addEventListener('DOMContentLoaded', wire);
-    document.addEventListener('ov:boost:load', wire);   // boost swaps <main> without a reload: wire the new content too
+    // Payments closed: Shared's note (ov-payments-note.js) inside the box the server wrote, over its words. Billing's
+    // words when the page carries them; without them, Shared's own "we can't check" note. No OVPayments: the words stay.
+    function notes() {
+        var P = window.OVPayments;
+        if (!P) return;
+        Array.prototype.forEach.call(document.querySelectorAll('[data-payments="closed"]:not([data-drawn])'), function (box) {
+            var title = box.getAttribute('data-title');
+            var message = box.getAttribute('data-message');
+            box.replaceChildren(P.note(P.closed(title && message ? { open: false, title: title, message: message } : null),
+                { heading: box.getAttribute('data-heading') === 'h2' ? 'h2' : 'h3' }));
+            box.setAttribute('data-drawn', '');
+        });
+    }
+    function start() { wire(); notes(); }
+    document.addEventListener('DOMContentLoaded', start);
+    document.addEventListener('ov:boost:load', start);   // boost swaps <main> without a reload: wire the new content too
 })();

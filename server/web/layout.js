@@ -43,6 +43,9 @@ const NAV_LINKS = [
     { label: 'Dashboard', href: '/dashboard' },
 ];
 
+// A page that carries the closed payments notice (pages.paymentsNote).
+const PAY_NOTE = /data-payments="closed"/;
+
 function createLayout({ config, release }) {
     const abs = (p) => (/^https?:\/\//i.test(p) ? p : `${config.baseUrl}${p.startsWith('/') ? '' : '/'}${p}`);
 
@@ -97,6 +100,9 @@ function createLayout({ config, release }) {
                 ...(o.pageScripts || []).map((name) => `<script src="${asset(name)}" defer></script>`),
                 `<meta name="ov-boost" content="vip@${esc(RELEASE)}">`,
                 `<script src="${ovServe.url('boost.js')}" data-main="#main" defer></script>`,
+                // Payments closed: Shared's note, drawn by vip.js inside the box the page carries (pages.paymentsNote).
+                ...(PAY_NOTE.test(o.body || '') ? [`<link rel="stylesheet" href="${ovServe.url('ov-payments-note.css')}" data-ov-payments-note>`,
+                    `<script src="${ovServe.url('ov-payments-note.js')}" defer></script>`] : []),
                 `<script src="${asset('js/vip.js')}" defer></script>`,
             ].filter(Boolean).join('\n'),
             body: `<div id="navbar-mount"></div>
