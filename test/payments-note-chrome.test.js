@@ -14,7 +14,7 @@ const { boot } = require('./helpers/app');
 if (!h.findChrome()) throw new Error('Chrome is required for payments-note-chrome');
 
 const WORDS = { title: 'Test title from Billing', message: 'Test message from Billing, two sentences. The second one.' };
-const UNKNOWN = 'We can’t check payments right now Nothing is for sale until we can. Try again in a few minutes.';
+const UNKNOWN = 'We can’t check payments right now Nothing can be bought until we can, so nobody is charged. Try again in a few minutes.';
 
 // What the page shows, measured in the page: the note, its heading, its links, the contrast of its words, the forms.
 const MEASURE = `(() => {
