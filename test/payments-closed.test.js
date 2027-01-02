@@ -215,6 +215,40 @@ const esc = (s) => s.replace(/'/g, '&#39;');
         }
     });
 
+    test('a refusal without words of its own: VIP\'s plain sentence, in the API and on the join notice', async () => {
+        const FALLBACK = 'Payments are closed while OpenVibe is being built.';
+        const createIntent = t.domain.billing.createIntent;
+        try {
+            for (const detail of [undefined, '', '   ', 42]) {
+                t.billing.state.payments = { open: true };
+                t.clock.advance(ttl + 1);
+                const before = await pageOf(fan);
+                assert.match(before, /class="join"/);
+                const body = { code: 'billing.payments_closed', details: { payments: { open: false } } };
+                if (detail !== undefined) body.detail = detail;
+                t.domain.billing.createIntent = async () => {
+                    throw new BillingCallError('Billing 409 billing.payments_closed', { status: 409, code: 'billing.payments_closed', body });
+                };
+                const r = await t.call('POST', '/api/v1/checkout', { user: fan, body: { plan_id: plan.id, provider: 'stripe' } });
+                assert.strictEqual(r.status, 409, r.text);
+                assert.strictEqual(r.json.code, 'vip.payments_closed');
+                assert.strictEqual(r.json.detail, FALLBACK, `detail ${JSON.stringify(detail)}`);
+                const res = await t.page(`/@${creator.username}/join`, { user: fan, method: 'POST', form: { _csrf: t.csrf(before), plan_id: plan.id, provider: 'stripe' } });
+                assert.strictEqual(res.status, 303);
+                const to = new URL(res.location, t.base);
+                assert.strictEqual(to.searchParams.get('ok'), FALLBACK);
+                assert.strictEqual(to.searchParams.get('error'), null);
+                const after = (await t.page(`${to.pathname}${to.search}`, { user: fan })).text;
+                assert.ok(after.includes(`<p class="notice" role="status">${FALLBACK}</p>`), 'the join page shows the plain sentence as a notice');
+                assert.doesNotMatch(after, /class="join"|notice-error/);
+            }
+        } finally {
+            t.domain.billing.createIntent = createIntent;
+            t.billing.state.payments = { open: true };
+            t.clock.advance(ttl + 1);
+        }
+    });
+
     test('the price form\'s example is $5', async () => {
         const d = await t.page('/dashboard', { user: creator });
         const no = await t.page(`/dashboard/plans/${plan.id}/price`, { user: creator, method: 'POST', form: { _csrf: t.csrf(d.text), price: 'five' } });
