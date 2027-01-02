@@ -216,7 +216,7 @@ const esc = (s) => s.replace(/'/g, '&#39;');
     });
 
     test('a refusal without words of its own: VIP\'s plain sentence, in the API and on the join notice', async () => {
-        const FALLBACK = 'Payments are closed while OpenVibe is being built, so nothing was charged.';
+        const FALLBACK = 'Payments are closed while OpenVibe is being built.';
         const createIntent = t.domain.billing.createIntent;
         try {
             for (const detail of [undefined, '', '   ', 42]) {
